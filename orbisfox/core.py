@@ -22,6 +22,7 @@ from .veto import Vetoes
 from .memories import Memories
 from .worldmap import WorldMap
 from .selfupdate import AppUpdates
+from .remote import Remote
 
 
 class Core:
@@ -48,6 +49,7 @@ class Core:
         self.memories = Memories(self)
         self.worldmap = WorldMap(self)
         self.appupdates = AppUpdates(self)
+        self.remote = Remote(self)
         self.argv = []
         self._daily_retry = None      # (label) of a daily restart an operator vetoed
         self.peak_players = 0
@@ -74,6 +76,10 @@ class Core:
         threading.Thread(target=self._schedule_loop, name="schedule", daemon=True).start()
         threading.Thread(target=self._map_loop, name="map", daemon=True).start()
         self.worldmap.start_share()
+        try:
+            self.remote.start()
+        except OSError as e:
+            self.log_app(f"Couldn't start remote viewing: {e}", level="warn")
         if self.server_dir():
             threading.Thread(target=self.memories.catalog, daemon=True).start()
         if self.settings["auto_start"] and self.server_dir() and not self.orphan:
@@ -563,6 +569,7 @@ class Core:
 
     def shutdown(self):
         """OrbisFox is closing: stop the server properly first."""
+        self.remote.stop()
         if self.server.alive:
             self.server.stop("OrbisFox is closing")
             end = time.time() + int(self.settings["stop_timeout_s"]) + 10

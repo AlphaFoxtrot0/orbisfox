@@ -197,6 +197,10 @@ def relaunch(core):
     cmd = [_pythonw(), os.path.join(APP_DIR, "orbisfox.pyw")] + args + ["--background", "--after-update"]
     flags = (0x00000008 | 0x00000200 | NO_WINDOW) if os.name == "nt" else 0   # DETACHED, NEW_GROUP
     subprocess.Popen(cmd, cwd=APP_DIR, creationflags=flags, close_fds=True)
+    try:
+        core.remote.stop()      # its cloudflared would otherwise outlive this process
+    except Exception:  # noqa: BLE001
+        pass
     core.log_app("OrbisFox is restarting on the new version.")
     time.sleep(0.5)
     os._exit(0)

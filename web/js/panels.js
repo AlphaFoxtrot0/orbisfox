@@ -6,6 +6,7 @@ import {
 } from "./util.js";
 import { pickServerFolder } from "./folderpicker.js";
 import { firewallNote } from "./firewall.js";
+import { remoteSection } from "./remote.js";
 
 const rule = (label, ...actions) => h("div", { class: "rule" }, h("span", { class: "gem" }), h("span", { class: "label" }, label),
   actions.length ? h("div", { class: "actions" }, actions) : null);
@@ -689,6 +690,8 @@ async function renderSettings(body) {
     h("div", { class: "row wrap", style: { marginBottom: "16px" } },
       window.orbis.local ? h("button", { class: "btn sm", onclick: () => act("open", { which: "map" }) }, icon("folder", "sm"), "Open map folder") : null,
       h("span", { class: "muted", style: { fontSize: "15px" } }, "The map folder is a complete website: you can also upload it to any static web host.")),
+    rule("Friends and remote viewing"),
+    remoteSection(),
     rule("Panel access"),
     chk("panel.lan", lanOn, "Allow other devices on my network", "Open OrbisFox from a phone or another PC. Needs a password. Takes effect after OrbisFox restarts."),
     lanOn && !(s.map || {}).public && window.orbis.local ? firewallNote() : null,

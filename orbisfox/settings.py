@@ -149,4 +149,7 @@ class Settings:
         d["panel"].pop("password_hash", None)
         d["panel"].pop("salt", None)
         d["panel"]["has_password"] = bool(self.data["panel"].get("password_hash"))
+        if isinstance(d.get("remote"), dict):   # Cloudflare tokens never leave this PC
+            d["remote"].pop("api_token", None)
+            d["remote"].pop("tunnel_token", None)
         return d

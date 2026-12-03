@@ -41,6 +41,42 @@ def fetch(url, timeout=20):
         return out.stdout
 
 
+def request(method, url, headers=None, body=None, timeout=30):
+    """Any HTTP method. Returns (status, body bytes) for every answer, errors included.
+    Secrets in headers never reach a command line: curl reads them from a temporary file."""
+    hdrs = dict(UA, **(headers or {}))
+    try:
+        req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except urllib.error.URLError as e:
+        curl = _curl()
+        if not (_cert_problem(e) and curl):
+            raise
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="orbisfox-http-")
+    try:
+        hfile = os.path.join(tmp, "h")
+        with open(hfile, "w", encoding="utf-8") as f:
+            f.write("".join(f"{k}: {v}\n" for k, v in hdrs.items()))
+        args = [curl, "-sS", "-X", method, "--max-time", str(timeout), "-H", f"@{hfile}",
+                "-w", "\n%{http_code}", url]
+        if body is not None:
+            bfile = os.path.join(tmp, "b")
+            with open(bfile, "wb") as f:
+                f.write(body)
+            args[-1:-1] = ["--data-binary", f"@{bfile}"]
+        out = subprocess.run(args, capture_output=True, timeout=timeout + 10, creationflags=NO_WINDOW)
+        if out.returncode != 0:
+            raise RuntimeError(out.stderr.decode("utf-8", "replace").strip() or f"curl failed ({out.returncode})")
+        data, _, code = out.stdout.rpartition(b"\n")
+        return int(code or 0), data
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def download(url, dest, timeout=600):
     """Saves a URL to a file."""
     try:

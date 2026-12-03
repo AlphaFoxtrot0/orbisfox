@@ -65,15 +65,43 @@ Example: `http://192.168.1.20:8767/?overlay=1&follow=Trey&zoom=0.8`
 Player positions update every 10 seconds. Turn them off entirely in *Settings → World map → Show
 players on the map*.
 
-### Away from home
+### Friends anywhere, with a login (Cloudflare)
 
-Don't forward the map port on your router as-is. Two easy options:
+*Settings → Friends and remote viewing* puts the map at your own address, for example
+`https://hytale.example.com/map`, for the people on a list you keep in OrbisFox. Friends type their
+email, Cloudflare emails them a code, and they're in. Everyone else gets Cloudflare's sign-in page.
+
+What you need: a domain whose DNS is in Cloudflare, Cloudflare **Zero Trust** turned on once (a team
+name and the Free plan), and an API token. OrbisFox shows the exact token permissions. Press *Set up*
+and OrbisFox creates everything in your Cloudflare account:
+
+| In Cloudflare | What it does |
+|---|---|
+| Tunnel "OrbisFox" | `cloudflared` on the server PC connects out to Cloudflare. No router ports, no firewall rules, your home address stays private. OrbisFox downloads and runs `cloudflared` itself. |
+| DNS record for your address | Points it at the tunnel. OrbisFox never replaces a record that's already there. |
+| Access policy "OrbisFox friends" | Allows exactly the emails on your list. OrbisFox rewrites it whenever you add or remove someone. |
+| Access application "OrbisFox map" | Puts the login in front of your address. It's created before the address goes live. |
+| One-time PIN login | Codes by email. Add Google or others in Cloudflare if you like; they appear automatically. |
+
+Two locks: Cloudflare checks the login, and OrbisFox checks Cloudflare's signed login token again on
+every request, along with whether that email is still on your list. So removing a friend works at
+once (Cloudflare also signs them out), and a deleted or misconfigured Access application can't open
+the map to everyone. The tunnel only reaches a listener that answers on the server PC itself, which
+serves the map and Memories and nothing else. The panel and console are never reachable this way.
+
+The API token is stored encrypted with Windows' own protection (only your Windows account on that PC
+can read it). *Cloudflare settings → Remove from Cloudflare* deletes everything OrbisFox created.
+
+**OBS:** on the server PC, use `http://127.0.0.1:8765/map/index.html?overlay=1` (no sign-in). On another
+PC, add the friends link as a Browser source, right-click it, choose *Interact* and sign in once. The
+sign-in lasts as long as you set (up to 30 days).
+
+### Other ways
 
 - **Upload the folder.** The map folder is a complete static website (`index.html`, the viewer, tiles
   and JSON). Copy it to GitHub Pages, Cloudflare Pages, Netlify or any web host. It shows the map as of
   when you copied it; player positions only work on the live share.
-- **Tunnel the share** with a service you already use (for example a Cloudflare Tunnel to port 8767,
-  behind Cloudflare Access if you want a sign-in).
+- Don't forward the map port on your router: the network share has no per-person login.
 
 ## Files in the map folder
 

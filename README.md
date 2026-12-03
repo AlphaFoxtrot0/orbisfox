@@ -84,6 +84,10 @@ app window) and on Linux (open it in a browser).
 - Players on the map, plus a **Loaded chunks** overlay that shows where the server's memory is going
 - **Share it** read-only on your network for a second screen, a phone or **OBS** (`&overlay=1`), or upload
   the map folder to any static web host. See [docs/world-map.md](docs/world-map.md)
+- **Friends anywhere, with a login:** put the map at your own address (say `https://hytale.example.com/map`)
+  behind Cloudflare. Only the emails you list in OrbisFox get in (they sign in with a code sent to their
+  email); OrbisFox sets up the tunnel, address and login in your Cloudflare account and checks every
+  request itself too. No router ports. See [docs/world-map.md](docs/world-map.md)
 - A **Memories** page on the same site: how many creature memories the server has restored, who is
   carrying which (and where they found them), and every memory nobody has found yet, with the **zones
   and biomes** the creature lives in, day or night, and whether you must defeat it. Read straight from
@@ -226,6 +230,10 @@ orbisfox/          Python backend (standard library only)
   selfupdate.py    OrbisFox updating itself from GitHub
   fsbrowse.py      the in-app folder browser and server finder
   firewall.py      checks and opens Windows Firewall for the map share and network access
+  remote.py        friends viewing the map from anywhere: tunnel listener, cloudflared, friends list
+  cloudflare.py    sets up the Cloudflare tunnel, DNS record and Access login through the API
+  accessjwt.py     checks Cloudflare Access login tokens (RS256) on every tunnel request
+  secret.py        keeps the Cloudflare tokens encrypted (Windows DPAPI)
   backups.py  updates.py  players.py  bridge.py  routes.py  httpd.py  desktop.py
 web/               the panel (plain HTML, CSS and ES modules; no build step)
 web/livemap/       the standalone world-map viewer (copied into the map folder)

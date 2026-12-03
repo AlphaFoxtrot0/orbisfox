@@ -178,6 +178,45 @@ def access_whitelist(core, body, query):
     core.refresh_access_soon()
 
 
+# ------------------------------------------------------------------------------- remote viewing
+def _cf_errors(fn):
+    from .cloudflare import CloudflareError
+    try:
+        return fn()
+    except CloudflareError as e:
+        raise ApiError(409, str(e))
+    except RuntimeError as e:
+        raise ApiError(409, str(e))
+
+
+@r.get("/api/remote")
+def remote_status(core, body, query):
+    return core.remote.status()
+
+
+@r.post("/api/remote/setup")
+def remote_setup(core, body, query):
+    return _cf_errors(lambda: core.remote.setup(body.get("host"), body.get("owner"), body.get("token"),
+                                                body.get("session_hours")))
+
+
+@r.post("/api/remote/friend")
+def remote_friend(core, body, query):
+    if body.get("action") == "remove":
+        return _cf_errors(lambda: core.remote.remove_friend(body.get("email")))
+    return _cf_errors(lambda: core.remote.add_friend(body.get("email"), body.get("name")))
+
+
+@r.post("/api/remote/enable")
+def remote_enable(core, body, query):
+    return _cf_errors(lambda: core.remote.set_enabled(bool(body.get("on"))))
+
+
+@r.post("/api/remote/remove")
+def remote_remove(core, body, query):
+    return _cf_errors(core.remote.remove_everything)
+
+
 # ------------------------------------------------------------------------------- firewall
 def _shared_ports(core):
     ports = []
