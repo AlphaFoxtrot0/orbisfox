@@ -127,8 +127,10 @@ The full explanation, with what Hytale itself has fixed so far, is in
 
 1. **Install Python 3.10 or newer** from https://www.python.org/downloads/ and tick *Add python.exe
    to PATH*. Your server PC already has Java 25 for Hytale; OrbisFox finds it.
-2. **Download OrbisFox.** Use *Code → Download ZIP* on GitHub and unzip it somewhere permanent, such
-   as `C:\OrbisFox`, or `git clone` it.
+2. **Download OrbisFox.** Use *Code → Download ZIP* on GitHub and **unzip it** (right-click → *Extract
+   All*) somewhere permanent, such as `C:\OrbisFox`, or `git clone` it. Don't run it from inside the
+   ZIP: Windows unpacks it to a temporary folder that it deletes later. If that happens anyway,
+   OrbisFox says so and offers to install itself properly.
 3. Run **`Install.bat`** to add desktop and Start menu shortcuts, then open **OrbisFox**.
 4. Pick your server folder: the one that holds `HytaleServer.jar` (the `Server` folder of the
    official download). Paste its path, press **Browse** to pick it in OrbisFox's own folder browser, or
@@ -177,16 +179,24 @@ behind a VPN or a sign-in proxy such as Cloudflare Tunnel with Cloudflare Access
 
 ## Where things are kept
 
-Everything OrbisFox stores lives in its `data` folder, next to the program. That includes its
-settings, backups (unless you choose another folder), player stats, the map and its own log. Updating
-OrbisFox never touches it. The Hytale server's own files stay where they are.
+OrbisFox keeps its settings, the map, player stats, backups and its own log in one folder per
+Windows user: **`%LOCALAPPDATA%\OrbisFox`** (on Linux `~/.local/share/orbisfox`). Every copy of
+OrbisFox on the PC uses it, updates never touch it, and deleting or re-downloading the program folder
+doesn't lose anything. OrbisFox 1.3.0 and older kept a `data` folder inside the program folder; it is
+moved over the first time a newer version starts (existing backups stay where they are, and the
+settings point to them). Put an empty `portable.txt` in the program folder to keep data there instead.
+
+Saves are power-cut safe: each file is written in full and flushed to disk before it replaces the old
+one, and the previous version is kept as `<name>.bak`. If a file is ever damaged, OrbisFox uses the
+backup and keeps the damaged file aside; it never quietly starts over with default settings.
 
 | | |
 |---|---|
 | Panel | `http://127.0.0.1:8765` (this PC only, unless you allow your network) |
-| Settings | `data/settings.json` |
-| Backups | `data/backups/orbisfox-<date>-<reason>.zip` |
-| Stats | `data/players.json` |
+| Settings | `%LOCALAPPDATA%\OrbisFox\settings.json` |
+| Backups | `%LOCALAPPDATA%\OrbisFox\backups\orbisfox-<date>-<reason>.zip` (or the folder you choose) |
+| Stats | `%LOCALAPPDATA%\OrbisFox\players.json` |
+| Map | `%LOCALAPPDATA%\OrbisFox\map\` |
 | GC log | `<server>/logs/orbisfox-gc.log` |
 
 ## Troubleshooting
@@ -200,6 +210,16 @@ OrbisFox never touches it. The Hytale server's own files stay where they are.
 - **Lots of browser windows open when OrbisFox starts:** OrbisFox opens one app-mode window using
   Chrome if you have it, otherwise Edge, with its own profile so first-run pages don't appear. If you
   prefer a normal browser tab, choose it in Settings → *Starting and stopping* → *Open OrbisFox in*.
+- **OrbisFox forgot its settings, or came back as an older version:** another copy of OrbisFox
+  started (an old shortcut, or a second download). From 1.3.1 on, every copy shares one data folder,
+  an older copy hands over to the newest one, and OrbisFox points its shortcuts at itself. To get
+  settings back from another copy, use *Restore* on the welcome screen or *Settings → OrbisFox's own
+  data → Look for settings from other copies*.
+- **The PC lost power, or OrbisFox was force-closed:** settings and stats are safe (see *Where things are
+  kept*). A Hytale server that was running keeps running without OrbisFox; when OrbisFox opens again
+  it shows *A server from an earlier OrbisFox session is still running* with a button to stop it.
+  Turn on *Start the server when OrbisFox opens* and *Start OrbisFox with Windows* to come back up
+  on its own after a power cut.
 - **Changing config.json by hand:** stop the server first; it rewrites its settings while running.
   The World panel handles this for you: view distance and player limit change live, and the rest is
   saved and written just before the server next starts.
@@ -234,6 +254,7 @@ orbisfox/          Python backend (standard library only)
   cloudflare.py    sets up the Cloudflare tunnel, DNS record and Access login through the API
   accessjwt.py     checks Cloudflare Access login tokens (RS256) on every tunnel request
   secret.py        keeps the Cloudflare tokens encrypted (Windows DPAPI)
+  storage.py       the per-user data folder, power-cut-safe saves, other copies of OrbisFox
   backups.py  updates.py  players.py  bridge.py  routes.py  httpd.py  desktop.py
 web/               the panel (plain HTML, CSS and ES modules; no build step)
 web/livemap/       the standalone world-map viewer (copied into the map folder)

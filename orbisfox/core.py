@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from . import __version__, hytale, metrics, watchdog as wdmod
+from . import __version__, hytale, metrics, storage, watchdog as wdmod
 from .backups import Backups
 from .bridge import Bridge
 from .events import Hub
@@ -508,7 +508,9 @@ class Core:
     def snapshot(self):
         return {
             "app": {"version": __version__, "data_dir": self.data_dir, "app_dir": APP_DIR,
-                    "os": platform.system(), "python": sys.version.split()[0], "started": self._started},
+                    "os": platform.system(), "python": sys.version.split()[0], "started": self._started,
+                    "temporary": storage.is_temporary(), "settings_problem": self.settings.load_problem,
+                    "install_dir": storage.standard_install_dir()},
             "settings": self.settings.public(),
             "server": self.server_info(),
             "console": list(self._console)[-1500:],

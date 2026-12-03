@@ -6,6 +6,7 @@ import { mountTop } from "./top.js";
 import { mountDock } from "./panels.js";
 import { openMap } from "./map.js";
 import { pickServerFolder } from "./folderpicker.js";
+import { otherCopies } from "./datarestore.js";
 
 let LOCAL = false;
 let dock = null;
@@ -95,6 +96,7 @@ function setupGate() {
     h("img", { src: "img/mark-256.png", alt: "" }),
     h("h1", null, "Welcome to Orbis", h("span", { style: { color: "var(--fox)" } }, "Fox")),
     h("p", null, "Where is your Hytale server? Pick the folder that holds HytaleServer.jar (the Server folder of the download)."),
+    otherCopies(),
     h("div", { class: "row" }, dir, browse),
     msg,
     h("div", { class: "note warn" }, icon("info"), h("div", null, "OrbisFox runs the server itself from now on. Close the old server window (start.bat) before you press Start.")),

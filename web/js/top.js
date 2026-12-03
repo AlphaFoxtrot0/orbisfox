@@ -169,6 +169,20 @@ export function renderNotices() {
   if (!S.connected) {
     out.push(notice("warn", "alert", "Not connected to OrbisFox", "Reconnecting... If this lasts, OrbisFox may have been closed on the server PC."));
   } else {
+    const app = S.app || {};
+    if (app.settings_problem) {
+      out.push(notice("bad", "alert", "OrbisFox couldn't read its settings", app.settings_problem + " It started with default settings.",
+        [h("button", { class: "btn sm", onclick: () => window.orbis.openPanel("settings") }, "Settings")]));
+    }
+    if (app.temporary) {
+      out.push(notice("bad", "alert", "OrbisFox is running from a temporary folder",
+        `Windows deletes this folder later (it was probably opened from inside the downloaded ZIP), which would undo updates. Your settings are safe in ${app.data_dir}. Installing copies OrbisFox to ${app.install_dir} and points the shortcuts there.`,
+        [h("button", { class: "btn sm primary", onclick: async () => {
+          if (await confirmBox("Install OrbisFox?", `OrbisFox copies itself to ${app.install_dir}, updates the desktop and Start menu shortcuts, and restarts from there. Your settings, map and stats stay as they are.`, "Install")) {
+            if (await act("app/install-copy", {})) toast("Restarting from the installed copy", "It reconnects by itself in a few seconds.", "info", 12000);
+          }
+        } }, "Install OrbisFox")]));
+    }
     if (sv.orphan) {
       out.push(notice("bad", "alert", "A server from an earlier OrbisFox session is still running",
         `Process ${sv.orphan.pid}. OrbisFox can't read its console. Stop it to take over (unsaved progress since its last save is lost).`,

@@ -7,6 +7,7 @@ import {
 import { pickServerFolder } from "./folderpicker.js";
 import { firewallNote } from "./firewall.js";
 import { remoteSection } from "./remote.js";
+import { otherCopies } from "./datarestore.js";
 
 const rule = (label, ...actions) => h("div", { class: "rule" }, h("span", { class: "gem" }), h("span", { class: "label" }, label),
   actions.length ? h("div", { class: "actions" }, actions) : null);
@@ -692,6 +693,12 @@ async function renderSettings(body) {
       h("span", { class: "muted", style: { fontSize: "15px" } }, "The map folder is a complete website: you can also upload it to any static web host.")),
     rule("Friends and remote viewing"),
     remoteSection(),
+    rule("OrbisFox's own data"),
+    h("p", { class: "muted", style: { fontSize: "15px", lineHeight: "21px", marginTop: 0 } },
+      "Settings, the map, player stats and logs are kept in ", h("span", { class: "mono", style: { color: "var(--ink)" } }, S.app.data_dir || ""),
+      ". Every copy of OrbisFox on this PC uses this folder, updates never touch it, and each save is power-cut safe (the previous version is kept as a .bak file)."),
+    (() => { const slot = h("div"); return h("div", { style: { marginBottom: "16px" } },
+      h("button", { class: "btn sm", onclick: () => clear(slot, otherCopies({ auto: false })) }, icon("search", "sm"), "Look for settings from other copies"), slot); })(),
     rule("Panel access"),
     chk("panel.lan", lanOn, "Allow other devices on my network", "Open OrbisFox from a phone or another PC. Needs a password. Takes effect after OrbisFox restarts."),
     lanOn && !(s.map || {}).public && window.orbis.local ? firewallNote() : null,

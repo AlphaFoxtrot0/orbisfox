@@ -1,11 +1,13 @@
-"""OrbisFox's own settings (not the Hytale server's config.json), kept in data/settings.json."""
+"""OrbisFox's own settings (not the Hytale server's config.json), kept in <data>/settings.json.
+The data folder is per user (see storage.py), so every copy of OrbisFox shares it."""
 import copy
-import json
 import os
 import threading
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.environ.get("ORBISFOX_DATA") or os.path.join(APP_DIR, "data")
+from . import storage
+
+APP_DIR = storage.APP_DIR
+DATA_DIR = os.environ.get("ORBISFOX_DATA") or storage.default_data_dir()
 
 DEFAULTS = {
     # --- the Hytale server -------------------------------------------------------------------
@@ -26,7 +28,7 @@ DEFAULTS = {
     "stop_timeout_s": 90,
     # --- backups -----------------------------------------------------------------------------
     "backups": {
-        "dir": "",             # blank = <server_dir>/orbisfox-backups
+        "dir": "",             # blank = <data folder>/backups
         "keep": 20,
         "every_minutes": 0,    # 0 = only on demand / before updates
         "before_update": True,
@@ -115,11 +117,14 @@ class Settings:
         self.path = path or os.path.join(DATA_DIR, "settings.json")
         self._lock = threading.RLock()
         self.data = copy.deepcopy(DEFAULTS)
+        self.load_problem = None     # shown in the panel; the unreadable file was kept aside
+        self.recovered = []
         try:
-            with open(self.path, encoding="utf-8-sig") as f:
-                _merge(self.data, json.load(f))
-        except (OSError, ValueError):
-            pass
+            saved = storage.read_json(self.path, None, log=self.recovered.append)
+        except storage.Unreadable as e:
+            saved, self.load_problem = None, str(e)
+        if isinstance(saved, dict):
+            _merge(self.data, saved)
 
     def __getitem__(self, key):
         with self._lock:
@@ -136,11 +141,7 @@ class Settings:
 
     def save(self):
         with self._lock:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=2)
-            os.replace(tmp, self.path)
+            storage.write_json(self.path, self.data, backup=True, indent=2)
 
     def public(self):
         """Settings as sent to the panel: never the password hash."""

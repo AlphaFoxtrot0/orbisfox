@@ -11,7 +11,6 @@ settings; OrbisFox writes it to Cloudflare whenever it changes, and checks it it
 so removing someone takes effect at once (and they are signed out of Cloudflare too).
 """
 import collections
-import json
 import os
 import shutil
 import subprocess
@@ -20,7 +19,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-from . import accessjwt, cloudflare, net, secret
+from . import accessjwt, cloudflare, net, secret, storage
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
@@ -42,9 +41,8 @@ class Remote:
         self._lock = threading.Lock()
         self.viewers_path = os.path.join(core.data_dir, "remote-viewers.json")
         try:
-            with open(self.viewers_path, encoding="utf-8") as f:
-                self.viewers = json.load(f)
-        except (OSError, ValueError):
+            self.viewers = storage.read_json(self.viewers_path, {}) or {}
+        except storage.Unreadable:
             self.viewers = {}
         self._viewers_saved = time.time()
 
@@ -236,8 +234,7 @@ class Remote:
             return
         self._viewers_saved = time.time()
         try:
-            with open(self.viewers_path, "w", encoding="utf-8") as f:
-                json.dump(self.viewers, f)
+            storage.write_json(self.viewers_path, self.viewers, backup=False)
         except OSError:
             pass
 

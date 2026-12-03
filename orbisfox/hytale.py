@@ -324,6 +324,8 @@ def write_json(path, data):
     tmp = path + ".orbisfox.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())     # a power cut can't leave the server's config half-written
     os.replace(tmp, path)
 
 

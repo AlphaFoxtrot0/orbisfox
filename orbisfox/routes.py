@@ -3,7 +3,7 @@ import os
 import threading
 import time
 
-from . import hytale, watchdog as wdmod
+from . import __version__, hytale, watchdog as wdmod
 from .httpd import ApiError, Router, hash_password
 
 r = Router()
@@ -589,6 +589,52 @@ def app_check_update(core, body, query):
 @r.post("/api/app/update")
 def app_update(core, body, query):
     core.appupdates.install(warn=body.get("warn", True) is not False)
+
+
+_other_data = {"t": 0, "found": []}
+
+
+@r.get("/api/app/other-data")
+def app_other_data(core, body, query):
+    """Settings left in other copies of OrbisFox on this PC (for restoring them)."""
+    from . import storage
+    if time.time() - _other_data["t"] > 30:
+        _other_data.update(t=time.time(), found=storage.find_other_data(core.data_dir))
+    return {"found": _other_data["found"], "data_dir": core.data_dir}
+
+
+@r.post("/api/app/adopt-data")
+def app_adopt_data(core, body, query):
+    from . import storage
+    from .selfupdate import relaunch
+    path = str(body.get("path") or "")
+    if not any(os.path.normcase(f["path"]) == os.path.normcase(path) for f in _other_data["found"]):
+        raise ValueError("Look for other copies first, then pick one of them.")
+    if core.server.alive:
+        raise ApiError(409, "Stop the server first: OrbisFox restarts to load those settings.")
+    keep = storage.adopt(path, core.data_dir)
+    core.log_app(f"Restored settings from {path}. What was here before is kept in {keep}.")
+    threading.Thread(target=lambda: (time.sleep(0.5), relaunch(core, message="Restarting with the restored settings.")),
+                     daemon=True).start()
+    return {"restarting": True, "kept": keep}
+
+
+@r.post("/api/app/install-copy")
+def app_install_copy(core, body, query):
+    """Copies a temporary OrbisFox (started from inside a ZIP) to a lasting folder and restarts it there."""
+    from . import desktop, storage
+    from .selfupdate import relaunch
+    if core.server.alive:
+        raise ApiError(409, "Stop the server first: OrbisFox restarts from its new folder.")
+    dest = storage.install_copy(storage.standard_install_dir())
+    desktop.make_shortcuts(dest)
+    if core.settings.get("start_with_windows"):
+        desktop.set_startup(True, dest)
+    storage.register(core.data_dir, __version__, dest)
+    core.log_app(f"Installed OrbisFox in {dest} and pointed the shortcuts there.")
+    threading.Thread(target=lambda: (time.sleep(0.5), relaunch(core, app_dir=dest, message="Restarting from the installed copy.")),
+                     daemon=True).start()
+    return {"restarting": True, "dir": dest}
 
 
 @r.post("/api/app/quit")

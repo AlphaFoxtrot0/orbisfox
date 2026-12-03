@@ -72,16 +72,29 @@ def _pythonw():
     return exe
 
 
-def _shortcut(path, args, description):
+def _shortcut(path, args, description, app_dir=APP_DIR):
     ps = (
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:OF_LNK);"
         "$s.TargetPath=$env:OF_TARGET;$s.Arguments=$env:OF_ARGS;$s.WorkingDirectory=$env:OF_DIR;"
         "$s.IconLocation=$env:OF_ICON;$s.Description=$env:OF_DESC;$s.Save()"
     )
-    env = dict(os.environ, OF_LNK=path, OF_TARGET=_pythonw(), OF_ARGS=args, OF_DIR=APP_DIR,
-               OF_ICON=ICON, OF_DESC=description)
+    env = dict(os.environ, OF_LNK=path, OF_TARGET=_pythonw(), OF_ARGS=args, OF_DIR=app_dir,
+               OF_ICON=os.path.join(app_dir, "assets", "orbisfox.ico"), OF_DESC=description)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
                    capture_output=True, creationflags=NO_WINDOW, check=False)
+
+
+def desktop_dir():
+    """The real Desktop folder (OneDrive may have moved it)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(520)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0 and buf.value:
+                return buf.value
+        except (OSError, AttributeError):
+            pass
+    return os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop")
 
 
 def startup_link():
@@ -89,35 +102,78 @@ def startup_link():
                         "Startup", "OrbisFox.lnk")
 
 
-def set_startup(on):
+def _links():
+    return {"desktop": os.path.join(desktop_dir(), "OrbisFox.lnk"),
+            "menu": os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
+                                 "OrbisFox.lnk"),
+            "startup": startup_link()}
+
+
+def _args_for(kind, app_dir):
+    pyw = f'"{os.path.join(app_dir, "orbisfox.pyw")}"'
+    return pyw + (" --background" if kind == "startup" else "")
+
+
+DESCRIPTIONS = {"desktop": "OrbisFox - Hytale server manager", "menu": "OrbisFox - Hytale server manager",
+                "startup": "Start OrbisFox (Hytale server manager) in the background"}
+
+
+def set_startup(on, app_dir=APP_DIR):
     if os.name != "nt":
         return
     link = startup_link()
     if on:
-        _shortcut(link, f'"{os.path.join(APP_DIR, "orbisfox.pyw")}" --background',
-                  "Start OrbisFox (Hytale server manager) in the background")
+        _shortcut(link, _args_for("startup", app_dir), DESCRIPTIONS["startup"], app_dir)
     elif os.path.exists(link):
         os.remove(link)
 
 
-def make_shortcuts():
+def make_shortcuts(app_dir=APP_DIR):
     if os.name != "nt":
         return []
     made = []
-    target = f'"{os.path.join(APP_DIR, "orbisfox.pyw")}"'
-    desktop = os.path.join(os.environ.get("USERPROFILE", ""), "Desktop", "OrbisFox.lnk")
-    menu = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "OrbisFox.lnk")
-    for link in (desktop, menu):
+    for kind in ("desktop", "menu"):
+        link = _links()[kind]
         if os.path.isdir(os.path.dirname(link)):
-            _shortcut(link, target, "OrbisFox - Hytale server manager")
+            _shortcut(link, _args_for(kind, app_dir), DESCRIPTIONS[kind], app_dir)
             made.append(link)
     return made
 
 
+def shortcut_targets():
+    """{link path: its arguments} for the OrbisFox shortcuts that exist."""
+    if os.name != "nt":
+        return {}
+    links = [p for p in _links().values() if os.path.exists(p)]
+    if not links:
+        return {}
+    ps = (r"foreach ($p in ($env:OF_LNKS -split '\|')) { $s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);"
+          " Write-Output ($p + [char]9 + $s.Arguments) }")
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                         env=dict(os.environ, OF_LNKS="|".join(links)), capture_output=True, text=True,
+                         creationflags=NO_WINDOW, check=False)
+    res = {}
+    for line in (out.stdout or "").splitlines():
+        path, _, args = line.partition("\t")
+        if path:
+            res[path] = args
+    return res
+
+
+def fix_shortcuts(app_dir=APP_DIR):
+    """Points existing OrbisFox shortcuts at this copy. A shortcut to an older or deleted copy would
+    otherwise start that copy (without this one's updates). Returns the shortcuts it changed."""
+    pyw = os.path.normcase(os.path.join(app_dir, "orbisfox.pyw"))
+    fixed = []
+    current = shortcut_targets()
+    for kind, link in _links().items():
+        if link in current and pyw not in os.path.normcase(current[link]):
+            _shortcut(link, _args_for(kind, app_dir), DESCRIPTIONS[kind], app_dir)
+            fixed.append(link)
+    return fixed
+
+
 def remove_shortcuts():
-    for link in (os.path.join(os.environ.get("USERPROFILE", ""), "Desktop", "OrbisFox.lnk"),
-                 os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
-                              "OrbisFox.lnk"),
-                 startup_link()):
+    for link in _links().values():
         if os.path.exists(link):
             os.remove(link)

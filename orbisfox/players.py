@@ -4,12 +4,11 @@ Join and leave come from the server's log. Positions, pings and the counters (di
 deaths, kills, blocks) come from the OrbisFox Bridge plugin when it is installed. The plugin's
 counters restart with the server, so they are merged here as deltas into data/players.json.
 """
-import json
 import os
 import threading
 import time
 
-from . import hytale
+from . import hytale, storage
 
 STAT_KEYS = ("distance", "deaths", "mob_kills", "player_kills", "damage_dealt", "damage_taken",
              "blocks_broken", "blocks_placed", "chat_messages")
@@ -26,12 +25,12 @@ class Players:
         self._dirty = False
         self.events = []       # recent deaths/kills feed
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            self.known = data.get("players", {})
-            self.events = data.get("events", [])[-200:]
-        except (OSError, ValueError):
-            pass
+            data = storage.read_json(self.path, {}, log=lambda m: core.log_app(m, level="warn")) or {}
+        except storage.Unreadable as e:
+            data = {}
+            core.log_app(f"Player stats: {e}", level="error")
+        self.known = data.get("players", {})
+        self.events = data.get("events", [])[-200:]
         for p in self.known.values():   # names garbled by OrbisFox 1.2.0 and older (see hytale.LEAVE_RE)
             n = p.get("name")
             if isinstance(n, str) and ("'" in n or " (" in n):
@@ -201,8 +200,4 @@ class Players:
                 return
             data = {"players": self.known, "events": self.events[-200:]}
             self._dirty = False
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        os.replace(tmp, self.path)
+        storage.write_json(self.path, data, backup=True)

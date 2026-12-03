@@ -190,18 +190,19 @@ class AppUpdates:
         relaunch(self.core)
 
 
-def relaunch(core):
+def relaunch(core, app_dir=APP_DIR, message="OrbisFox is restarting on the new version."):
     """Starts a fresh OrbisFox (it waits for this one to let go of the port) and exits this one."""
     from .desktop import _pythonw
     args = [a for a in getattr(core, "argv", []) if a not in ("--after-update", "--background", "--no-window")]
-    cmd = [_pythonw(), os.path.join(APP_DIR, "orbisfox.pyw")] + args + ["--background", "--after-update"]
+    cmd = [_pythonw(), os.path.join(app_dir, "orbisfox.pyw")] + args + ["--background", "--after-update"]
     flags = (0x00000008 | 0x00000200 | NO_WINDOW) if os.name == "nt" else 0   # DETACHED, NEW_GROUP
-    subprocess.Popen(cmd, cwd=APP_DIR, creationflags=flags, close_fds=True)
+    core.players.save(force=True)
+    subprocess.Popen(cmd, cwd=app_dir, creationflags=flags, close_fds=True)
     try:
         core.remote.stop()      # its cloudflared would otherwise outlive this process
     except Exception:  # noqa: BLE001
         pass
-    core.log_app("OrbisFox is restarting on the new version.")
+    core.log_app(message)
     time.sleep(0.5)
     os._exit(0)
 
