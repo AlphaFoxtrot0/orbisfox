@@ -23,6 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from . import __version__
 from .settings import APP_DIR
 
 VIEWER_SRC = os.path.join(APP_DIR, "web", "livemap")
@@ -112,7 +113,7 @@ class WorldMap:
         worlds = self.worlds()
         if worlds != self._last_worlds:
             self._last_worlds = worlds
-            self._write("worlds.json", {"worlds": worlds, "app": "OrbisFox"})
+            self._write("worlds.json", {"worlds": worlds, "app": "OrbisFox", "version": __version__})
         mp = self.core.settings.get("map", {})
         players = []
         if mp.get("show_players", True):

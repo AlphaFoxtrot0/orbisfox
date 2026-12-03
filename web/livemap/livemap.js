@@ -35,8 +35,13 @@
   try { if (EMBED && window.parent !== window && window.parent.orbis) panel = window.parent.orbis; } catch (e) { panel = null; }
 
   // ---------------------------------------------------------------- data
+  var appVersion = null;
   function loadWorlds() {
     return getJSON("worlds.json").then(function (d) {
+      // OrbisFox was updated while this page stayed open (a stream overlay can run for days):
+      // load the new viewer.
+      if (d.version && appVersion && d.version !== appVersion) { location.reload(); return; }
+      appVersion = appVersion || d.version || null;
       var ws = (d.worlds || []).filter(function (w) { return w.regions > 0; });
       var sel = document.getElementById("world");
       if (!ws.length) { showEmpty(true); return; }

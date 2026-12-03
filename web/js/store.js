@@ -21,12 +21,24 @@ export function connect() {
   es = new EventSource(`/api/events?token=${encodeURIComponent(getToken() || "")}`);
   es.addEventListener("snapshot", (e) => {
     const d = JSON.parse(e.data);
+    if (seenVersion && d.app.version !== seenVersion) {
+      // OrbisFox was updated while this window stayed open. The page code in memory is still the
+      // old version's, so load the new one (the toast is shown after the reload).
+      try { sessionStorage.setItem("orbisfox-updated", d.app.version); } catch { /* storage off */ }
+      es.close();
+      location.reload();
+      return;
+    }
     Object.assign(S, {
       app: d.app, settings: d.settings, server: d.server, console: d.console, players: d.players,
       metrics: d.metrics, watchdog: d.watchdog, backups: d.backups, updates: d.updates, access: d.access,
       catalog: d.catalog, appupdate: d.appupdate || {},
     });
-    if (seenVersion && d.app.version !== seenVersion) toast(`OrbisFox updated to ${d.app.version}`, "Your settings, backups and stats came along.", "info", 10000);
+    if (!seenVersion) {
+      let updated = null;
+      try { updated = sessionStorage.getItem("orbisfox-updated"); sessionStorage.removeItem("orbisfox-updated"); } catch { /* storage off */ }
+      if (updated) toast(`OrbisFox updated to ${updated}`, "Your settings, backups and stats came along.", "info", 10000);
+    }
     seenVersion = d.app.version;
     S.connected = true;
     retry = 1000;
