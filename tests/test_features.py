@@ -161,11 +161,93 @@ class Vetoing(unittest.TestCase):
         self.assertTrue(v.check_line("Feran_Fox executed command: veto"))
         self.assertTrue(ev.is_set())
 
+    def test_operator_groups_with_every_permission(self):
+        from orbisfox import hytale
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        perms = {"users": {"u1": {"groups": ["Moderators"]}, "u2": {"groups": ["op"]}, "u3": {"groups": ["Default"]},
+                           "u4": {"groups": ["hytale:Admin"]}},
+                 "groups": {"Default": [], "Moderators": {"permissions": ["*"]}, "Builders": ["build.*"]}}
+        with open(os.path.join(tmp, "permissions.json"), "w") as f:
+            json.dump(perms, f)
+        ops = {o["uuid"] for o in hytale.read_access(tmp, {})["ops"]}
+        self.assertEqual(ops, {"u1", "u2", "u4"})
+
     def test_console_is_not_an_operator_veto(self):
         v, _ = self.make()
         v.begin("update", 300, cancel=lambda: None)
         self.assertFalse(v.check_line("Console executed command: veto"))
         self.assertIsNotNone(v.active)
+
+
+class VetoedActionsStayCancelled(unittest.TestCase):
+    """A veto cancels the restart or update; it doesn't just put it off for the cool-down."""
+
+    def test_daily_restart_is_skipped_not_retried(self):
+        import datetime as dt
+        from orbisfox.core import Core
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        s = Settings(os.path.join(tmp, "s.json"))
+        soon = (dt.datetime.now() + dt.timedelta(minutes=3)).strftime("%H:%M")
+        s.update({"restarts": {"daily": [soon], "warn_minutes": [5, 1]}})
+        calls, cooldown = [], {"daily": 0}
+        core = types.SimpleNamespace(settings=s, _schedule_done=set(),
+                                     vetoes=types.SimpleNamespace(blocked=lambda k: cooldown.get(k, 0)))
+        core.server = types.SimpleNamespace(running=True, pending=None,
+                                            schedule=lambda *a, **k: calls.append((a, k)) or True)
+        Core._daily_restarts(core)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1]["kind"], "daily")
+        # An operator vetoes it; the countdown is gone. Later, even after the cool-down, nothing comes back.
+        Core.on_vetoed(core, "daily", "daily restart")
+        for left in (300, 0):
+            cooldown["daily"] = left
+            Core._daily_restarts(core)
+        self.assertEqual(len(calls), 1)
+
+    def test_vetoed_update_waits_until_nobody_is_online(self):
+        from orbisfox.core import Core
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        s = Settings(os.path.join(tmp, "s.json"))
+        s.update({"updates": {"auto_install": "always", "check_every_hours": 6}})
+        installs, online = [], {"u": {}}
+        core = types.SimpleNamespace(settings=s, update_vetoed=None, log_app=lambda *a, **k: None,
+                                     toast=lambda *a, **k: None, server=types.SimpleNamespace(running=True),
+                                     players=types.SimpleNamespace(online=online),
+                                     vetoes=types.SimpleNamespace(blocked=lambda k: 0))
+        core.updates = types.SimpleNamespace(checked_at=time.time(), busy=False, latest={"version": "0.8.1"},
+                                             available=lambda: True, installed_version=lambda: "0.8.0",
+                                             install=lambda *a, **k: installs.append((a, k)))
+        Core.on_vetoed(core, "update", "update install")
+        self.assertEqual(core.update_vetoed, "0.8.1")
+        Core._periodic_update_check(core)
+        self.assertEqual(installs, [])            # players still on: no second 5-minute warning
+        online.clear()
+        Core._periodic_update_check(core)
+        self.assertEqual(installs[-1][1].get("warn"), False)   # everyone left: installs quietly
+        # A newer version gets its own chance (operators can veto that one too).
+        installs.clear()
+        online["u"] = {}
+        core.updates.latest = {"version": "0.8.2"}
+        Core._periodic_update_check(core)
+        self.assertEqual(installs[-1][1].get("automated"), True)
+
+    def test_veto_message_says_what_happens_next(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        said = []
+        core = types.SimpleNamespace(
+            settings=Settings(os.path.join(tmp, "s.json")), players=types.SimpleNamespace(online={"u": {}}),
+            bridge=types.SimpleNamespace(notify_ops=lambda t: 1, connected=True), publish_server=lambda: None,
+            log_app=lambda m, **k: said.append(m), toast=lambda *a, **k: None,
+            server=types.SimpleNamespace(running=False), on_vetoed=lambda k, l: None, is_op=lambda n: True)
+        v = Vetoes(core)
+        v.begin("daily", 300, cancel=lambda: None)
+        v.on_veto("Feran_Fox")
+        self.assertIn("next scheduled time", said[-1])
+        self.assertNotIn("try again", said[-1])
 
 
 class FolderBrowser(unittest.TestCase):

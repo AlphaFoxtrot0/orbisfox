@@ -33,7 +33,9 @@ app window) and on Linux (open it in a browser).
   countdown finishes early if everyone leaves
 - **Operators can veto** anything OrbisFox does on its own that would take the server down (scheduled
   restarts, watchdog recovery restarts, automatic updates): operators online get a private message and
-  type **`/veto`** to cancel. That kind of action then waits 5 minutes (adjustable) before trying again
+  type **`/veto`** to cancel. A cancelled scheduled restart is skipped until its next time, a cancelled
+  update waits until nobody is online, and a cancelled recovery restart only tries again after 5 minutes
+  (adjustable) if the server is still struggling
 - Signs the server in to Hytale: shows the device code to enter when the server asks
 - **Drop in an existing server:** OrbisFox reads its `start.bat`/`start.sh` (or any script that runs
   `HytaleServer.jar`), `jvm.options` and `config.json`, and starts it the same way: Java, memory, JVM flags,
@@ -227,6 +229,15 @@ backup and keeps the damaged file aside; it never quietly starts over with defau
   often because its "Allow access?" prompt was dismissed. The map window and Settings show a warning
   with **Allow through firewall**; approve Windows' prompt on the server PC. The rule only admits
   devices on your local network.
+- **The map works from other devices only with the VPN off:** from 1.3.3 OrbisFox shows the share link
+  with the PC's real home-network address instead of the VPN's. If it still times out, turn on your
+  VPN's *Allow LAN traffic* (or *local network sharing*) option: some VPNs block other devices at home.
+- **The friends' link (Cloudflare) works only some of the time with a VPN on:** OrbisFox connects to
+  Cloudflare over HTTP/2 (TCP 443) because VPNs often drop QUIC, and if the VPN keeps cloudflared from
+  reaching OrbisFox on `127.0.0.1` it moves the tunnel to the PC's home-network address by itself. Both
+  can be set by hand in *Settings → Friends and remote viewing → Cloudflare settings*. Running another
+  Cloudflare tunnel on the same PC (EchoFox, say) is fine; OrbisFox uses its own tunnel and never stops
+  another program's cloudflared.
 - **`/veto` says the command doesn't exist:** the OrbisFox Bridge plugin isn't loaded. Install it
   (*Mods and logs → Install plugin*) and restart the server; plugins only load at start. Settings →
   *Operator veto* shows whether it's connected.

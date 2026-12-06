@@ -340,10 +340,16 @@ def read_access(server_dir, names):
     cfg = read_json(os.path.join(server_dir, "config.json"), {}) or {}
     perms = read_json(os.path.join(server_dir, "permissions.json"), {}) or {}
     users = perms.get("users") or {}
-    # Operators: users in the admin/OP group.
+    # Operators: users in the admin/OP group, or in any group that grants every permission ("*").
+    # Groups are stored as {"OP": ["*"]} or {"hytale:Admin": {"permissions": ["*"]}}.
+    all_groups = {g.lower() for g in OP_GROUPS}
+    for g, val in (perms.get("groups") or {}).items():
+        plist = val.get("permissions") if isinstance(val, dict) else val
+        if isinstance(plist, list) and "*" in plist:
+            all_groups.add(str(g).lower())
     for uuid, u in users.items():
-        groups = set(u.get("groups") or [])
-        if groups & OP_GROUPS or "*" in (u.get("permissions") or []):
+        groups = {str(g).lower() for g in u.get("groups") or []}
+        if groups & all_groups or "*" in (u.get("permissions") or []):
             out["ops"].append({"uuid": uuid, "name": nm(uuid)})
     # Whitelist: legacy whitelist.json, or (0.7+) the join permission + RequireJoinPermission.
     wl = read_json(os.path.join(server_dir, "whitelist.json"))

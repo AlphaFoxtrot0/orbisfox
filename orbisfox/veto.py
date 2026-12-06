@@ -2,8 +2,10 @@
 (scheduled restarts, watchdog recovery restarts, automatic updates).
 
 While such an action counts down with players online, operators are told (privately, through the
-OrbisFox Bridge plugin) that they can type /veto to cancel it. A cancelled action of that kind
-then waits a cool-down (5 minutes by default) before it may try again. Actions you start yourself
+OrbisFox Bridge plugin) that they can type /veto to cancel it. A vetoed scheduled restart is skipped
+(the next one is at its usual time); a vetoed update waits until nobody is online. Only a recovery
+restart tries again, after a cool-down (5 minutes by default), and only if the server is still
+struggling. The cool-down also stops any action of the same kind from starting meanwhile. Actions you start yourself
 from the panel are never vetoable, and nothing is announced when nobody is online.
 """
 import re
@@ -88,7 +90,10 @@ class Vetoes:
         except Exception as e:  # noqa: BLE001
             self.core.log_app(f"Cancelling the {act['label']} failed: {e}", level="error")
         mins = cd / 60
-        again = f" OrbisFox will try again in {mins:g} minute{'s' if mins != 1 else ''}." if cd else ""
+        again = {"daily": " The server restarts at its next scheduled time instead.",
+                 "update": " It will be installed once nobody is online.",
+                 "watchdog": (f" OrbisFox tries again in {mins:g} minute{'s' if mins != 1 else ''} if the server "
+                              "is still struggling.") if cd else ""}.get(act["kind"], "")
         msg = f"{player} cancelled the automatic {act['label']}.{again}"
         self.history = (self.history + [{"t": time.time(), "player": player, "kind": act["kind"]}])[-20:]
         self.core.on_vetoed(act["kind"], act.get("reason") or act["label"])
@@ -106,7 +111,10 @@ class Vetoes:
         if not m or m.group(1).lower() in ("console", "server"):
             return False
         if not self.core.is_op(m.group(1)):
-            self.core.log_app(f"{m.group(1)} typed /veto but isn't an operator, so it was ignored.", level="warn")
+            # With the plugin connected, it checks the permission in game and reports a real veto
+            # itself a moment later, so stay quiet here. Without it, this line is all there is.
+            if not self.core.bridge.connected:
+                self.core.log_app(f"{m.group(1)} typed /veto but isn't an operator, so it was ignored.", level="warn")
             return True
         self.on_veto(m.group(1))
         return True

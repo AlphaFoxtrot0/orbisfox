@@ -68,7 +68,7 @@ DEFAULTS = {
     # --- in-game operators can cancel automated restarts and updates -------------------------------
     "veto": {
         "enabled": True,
-        "cooldown_minutes": 5,     # after a veto, that kind of action waits this long before trying again
+        "cooldown_minutes": 5,     # after a veto, nothing of that kind starts for this long (recovery restarts then retry)
         "command": "veto",
     },
     # --- the OrbisFox panel itself ------------------------------------------------------------

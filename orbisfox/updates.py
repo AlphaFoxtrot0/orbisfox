@@ -172,7 +172,7 @@ class Updates:
             for s in self.steps:
                 if s["state"] in ("active", "pending"):
                     s["state"] = "skip"
-            self.message = "Cancelled in game by an operator. OrbisFox will try again after the cool-down."
+            self.message = "Cancelled in game by an operator. OrbisFox installs it once nobody is online."
         except Exception as e:  # noqa: BLE001
             self.message = str(e)
             for s in self.steps:

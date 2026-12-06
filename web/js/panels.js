@@ -383,8 +383,7 @@ function renderUpdates(body) {
     rule("Options"),
     h("label", { class: "field" }, h("span", { class: "label" }, "Update channel"), patch, h("span", { class: "help" }, "Pre-release gets fixes sooner (Update 8's memory fixes are there now) but may have new bugs.")),
     h("label", { class: "field" }, h("span", { class: "label" }, "Automatic installs"), auto,
-      h("span", { class: "help" }, "With players on, operators get a private message and can type /veto to cancel. After a veto OrbisFox waits " +
-        `${(S.settings.veto || {}).cooldown_minutes ?? 5} minutes before trying again.`)),
+      h("span", { class: "help" }, "With players on, operators get a private message and can type /veto to cancel. A cancelled update is installed once nobody is online.")),
     rule("How OrbisFox installs"),
     h("p", { class: "muted", style: { fontSize: "15px", marginTop: 0 } },
       "With the server running, OrbisFox uses the server's own updater: it downloads, backs up, warns players, applies and restarts. ",
@@ -660,7 +659,7 @@ async function renderSettings(body) {
     chk("veto.enabled", (s.veto || {}).enabled !== false, "Let operators cancel automatic restarts and updates",
       "Scheduled restarts, recovery restarts and automatic updates. Operators online get a private message; nothing is announced when nobody is online. Needs the OrbisFox Bridge plugin."),
     h("div", { class: "field-row" },
-      field("Cool-down after a veto (minutes)", numIn("veto.cooldown_minutes", (s.veto || {}).cooldown_minutes ?? 5, { min: 0, max: 240 }), "Then the action may try again."),
+      field("Cool-down after a veto (minutes)", numIn("veto.cooldown_minutes", (s.veto || {}).cooldown_minutes ?? 5, { min: 0, max: 240 }), "A cancelled recovery restart may try again after this, if the server is still struggling. Cancelled scheduled restarts are skipped; cancelled updates wait until nobody is online."),
       field("Command", txt("veto.command", (s.veto || {}).command || "veto", { maxlength: 24 }), "Typed in game as /" + ((s.veto || {}).command || "veto") + ". Applies at the next start.")),
     rule("Updates"),
     field("Check every (hours)", numIn("updates.check_every_hours", s.updates.check_every_hours, { min: 0 }), "0 = only when you press Check."),

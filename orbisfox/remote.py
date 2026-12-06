@@ -2,15 +2,20 @@
 
 How a request gets in:
     friend's browser -> Cloudflare Access (is their email on the list? they sign in once)
-    -> Cloudflare Tunnel -> cloudflared on this PC -> OrbisFox's tunnel listener (127.0.0.1 only)
+    -> Cloudflare Tunnel -> cloudflared on this PC -> OrbisFox's tunnel listener (127.0.0.1)
     -> checks the Access login token and that the email is still on the list -> map files
 
-The listener only answers on this PC, so nothing else on your network or the internet can reach it
-directly, and no router ports or firewall rules are needed. The friends list lives in OrbisFox's
+The listener normally answers on this PC only, and no router ports or firewall rules are needed.
+Some VPNs keep cloudflared from reaching 127.0.0.1; OrbisFox notices cloudflared's "unable to reach
+the origin" errors and moves the listener (and the tunnel's route) to the PC's home-network address.
+Every request still needs a valid Cloudflare login for an email on the list, so devices at home
+can't use it as a back door. cloudflared talks to Cloudflare over HTTP/2 (TCP 443) by default,
+because VPNs and firewalls often drop QUIC (UDP 7844). The friends list lives in OrbisFox's
 settings; OrbisFox writes it to Cloudflare whenever it changes, and checks it itself on every request
 so removing someone takes effect at once (and they are signed out of Cloudflare too).
 """
 import collections
+import json
 import os
 import shutil
 import subprocess
@@ -24,7 +29,14 @@ from . import accessjwt, cloudflare, net, secret, storage
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
 DEFAULTS = {"enabled": False, "host": "", "owner": "", "friends": [], "local_port": 8768, "session_hours": 720,
-            "ids": {}, "api_token": "", "tunnel_token": "", "team_domain": "", "aud": "", "cloudflared": ""}
+            "ids": {}, "api_token": "", "tunnel_token": "", "team_domain": "", "aud": "", "cloudflared": "",
+            "protocol": "http2",       # http2 | quic | auto  (how cloudflared reaches Cloudflare)
+            "origin": "auto",          # auto | local | lan   (where the tunnel finds OrbisFox's listener)
+            "origin_fallback": False,  # auto mode saw cloudflared fail to reach 127.0.0.1
+            "routed_to": ""}           # "<address>:<port>" the tunnel's route points at
+PROTOCOLS = ("http2", "quic", "auto")
+ORIGINS = ("auto", "local", "lan")
+LAN_RECHECK_S = 300
 
 
 class Remote:
@@ -67,6 +79,15 @@ class Remote:
     def url(self):
         return f"https://{self.cfg['host']}/map/" if self.cfg["host"] else None
 
+    def origin_host(self, c=None):
+        """Where the listener answers and the tunnel's route points."""
+        c = c or self.cfg
+        if c["origin"] == "lan" or (c["origin"] == "auto" and c["origin_fallback"]):
+            lan = net.lan_addresses()
+            if lan:
+                return lan[0]
+        return "127.0.0.1"
+
     # ---------------------------------------------------------------------------- start / stop
     def start(self):
         if not (self.cfg["enabled"] and self.configured):
@@ -76,6 +97,7 @@ class Remote:
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name="cloudflared", daemon=True)
             self._thread.start()
+            threading.Thread(target=self._watch_address, name="remote-address", daemon=True).start()
 
     def stop(self):
         self._stop.set()
@@ -104,13 +126,14 @@ class Remote:
         self.core.hub.publish("remote", self.status())
 
     def _start_listener(self):
-        port = int(self.cfg["local_port"])
-        if self.httpd and self.httpd.server_address[1] == port:
+        port, host = int(self.cfg["local_port"]), self.origin_host()
+        if self.httpd and self.httpd.server_address[:2] == (host, port):
             return
         if self.httpd:
             self.httpd.shutdown()
             self.httpd.server_close()
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), _handler(self))
+            self.httpd = None
+        self.httpd = ThreadingHTTPServer((host, port), _handler(self))
         self.httpd.daemon_threads = True
         threading.Thread(target=self.httpd.serve_forever, name="remote-listener", daemon=True).start()
 
@@ -137,23 +160,83 @@ class Remote:
         self.core.log_app(f"Downloaded cloudflared to {dest}.")
         return dest
 
-    def _kill_leftover(self):
-        """A cloudflared left running by an OrbisFox that was closed abruptly."""
-        pidfile = os.path.join(self.core.data_dir, "cloudflared.pid")
+    def _pidfile(self):
+        return os.path.join(self.core.data_dir, "cloudflared.pid")
+
+    def _write_pidfile(self, pid):
         try:
-            with open(pidfile) as f:
-                pid = int(f.read().strip())
-        except (OSError, ValueError):
-            return
-        if os.name == "nt":
-            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
-                                 text=True, creationflags=NO_WINDOW)
-            if "cloudflared" in out.stdout.lower():
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
-        try:
-            os.remove(pidfile)
+            with open(self._pidfile(), "w") as f:
+                json.dump({"pid": pid, "started": process_started(pid)}, f)
         except OSError:
             pass
+
+    def _kill_leftover(self):
+        """A cloudflared left running by an OrbisFox that was closed abruptly.
+
+        Only that exact process is stopped: the saved start time must match too. After a restart of
+        the PC its number can belong to another program's cloudflared (EchoFox's tunnel, say)."""
+        try:
+            with open(self._pidfile()) as f:
+                saved = json.load(f)
+            pid, started = int(saved["pid"]), saved.get("started")
+        except (OSError, ValueError, TypeError, KeyError):
+            saved = None   # missing, or the old plain-number format that can't be checked: leave it alone
+        if saved and started and process_started(pid) == started:
+            try:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, creationflags=NO_WINDOW)
+                else:
+                    os.kill(pid, 15)
+                self.core.log_app(f"Stopped the tunnel program an earlier OrbisFox left running (PID {pid}).")
+            except OSError:
+                pass
+        try:
+            os.remove(self._pidfile())
+        except OSError:
+            pass
+
+    def _ensure_route(self):
+        """Points the tunnel's route at where the listener is now (only calls Cloudflare on a change)."""
+        c = self.cfg
+        want = f"{self.origin_host(c)}:{int(c['local_port'])}"
+        have = c["routed_to"] or f"127.0.0.1:{int(c['local_port'])}"   # what Set up wrote before 1.3.3
+        if want == have or not (c["ids"].get("tunnel") and c["api_token"]):
+            return
+        host, _, port = want.rpartition(":")
+        cf = cloudflare.Client(secret.reveal(c["api_token"]))
+        cloudflare.route_tunnel(cf, c["ids"]["account"], c["ids"]["tunnel"], c["host"], int(port), host)
+        self._save(routed_to=want)
+        self.core.log_app(f"The Cloudflare tunnel now reaches the map at {want}.")
+
+    def _origin_unreachable(self, line):
+        """cloudflared couldn't reach the listener on 127.0.0.1: a VPN on this PC is the usual cause."""
+        c = self.cfg
+        if c["origin"] != "auto" or c["origin_fallback"] or self.origin_host(c) != "127.0.0.1":
+            return
+        if not net.lan_addresses():
+            return
+        self._save(origin_fallback=True)
+        self.core.log_app("cloudflared couldn't reach OrbisFox on 127.0.0.1 (a VPN on this PC does that). "
+                          "Switching the tunnel to this PC's home-network address.", level="warn")
+        self._restart_cloudflared()
+
+    def _restart_cloudflared(self):
+        p = self.proc
+        if p and p.poll() is None:
+            try:
+                p.terminate()
+            except OSError:
+                pass
+
+    def _watch_address(self):
+        """The home-network address can change (DHCP, Wi-Fi to cable): follow it."""
+        while not self._stop.wait(LAN_RECHECK_S):
+            try:
+                if self.httpd and self.origin_host() != self.httpd.server_address[0]:
+                    self.core.log_app("This PC's network address changed; moving the tunnel's route.")
+                    self._restart_cloudflared()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _run(self):
         backoff = 5
@@ -162,6 +245,8 @@ class Remote:
             try:
                 exe = self.find_cloudflared() or self._download()
                 token = secret.reveal(self.cfg["tunnel_token"])
+                self._start_listener()
+                self._ensure_route()
             except Exception as e:  # noqa: BLE001
                 self._set("error", f"Couldn't start the tunnel: {e}")
                 if self._stop.wait(60):
@@ -169,8 +254,9 @@ class Remote:
                 continue
             self._set("connecting", "Connecting to Cloudflare...")
             env = dict(os.environ, TUNNEL_TOKEN=token, NO_AUTOUPDATE="true")
+            proto = self.cfg["protocol"] if self.cfg["protocol"] in PROTOCOLS else "http2"
             try:
-                self.proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "run"], env=env,
+                self.proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--protocol", proto, "run"], env=env,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                              stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
             except OSError as e:
@@ -178,8 +264,7 @@ class Remote:
                 if self._stop.wait(60):
                     break
                 continue
-            with open(os.path.join(self.core.data_dir, "cloudflared.pid"), "w") as f:
-                f.write(str(self.proc.pid))
+            self._write_pidfile(self.proc.pid)
             started = time.time()
             for raw in self.proc.stdout:
                 line = raw.decode("utf-8", "replace").rstrip()
@@ -194,6 +279,8 @@ class Remote:
                     backoff = 5
                 elif ("unauthorized" in low or "invalid token" in low or "provided tunnel token is not valid" in low):
                     self._set("error", "Cloudflare didn't accept the tunnel token. Run Set up again.")
+                elif "unable to reach the origin service" in low and "127.0.0.1" in low:
+                    self._origin_unreachable(line)
             self.proc.wait()
             self.proc = None
             if self._stop.is_set():
@@ -261,8 +348,11 @@ class Remote:
             def log(msg):
                 self.busy = msg
                 self.core.hub.publish("remote", self.status())
-            out = cloudflare.setup(tok, host, emails, int(c["local_port"]), known=c["ids"], session_hours=hours, log=log)
+            origin = self.origin_host(c)
+            out = cloudflare.setup(tok, host, emails, int(c["local_port"]), known=c["ids"], session_hours=hours, log=log,
+                                   origin=origin)
             self._save(host=out["host"], owner=owner, session_hours=hours, team_domain=out["team_domain"], aud=out["aud"],
+                       routed_to=f"{origin}:{int(c['local_port'])}",
                        ids={k: out[k] for k in ("account", "zone", "zone_name", "tunnel", "dns_record", "policy", "app")},
                        api_token=secret.protect(tok), tunnel_token=secret.protect(out["tunnel_token"]), enabled=True,
                        set_up_at=time.time())
@@ -296,14 +386,27 @@ class Remote:
         friends = [f for f in self.cfg["friends"] if f.get("email") != email]
         self._save(friends=friends)
         self._sync()
-        note = ""
-        c = self.cfg
-        if c["ids"].get("account"):
-            try:
-                cloudflare.revoke(cloudflare.Client(self._api_token()), c["ids"]["account"], email)
-            except Exception as e:  # noqa: BLE001
-                note = f" (Cloudflare didn't sign them out: {e}; OrbisFox refuses them anyway.)"
-        self.core.log_app(f"Removed {email} from the map's friends list.{note}")
+        # OrbisFox refuses them from the next request on. Cloudflare's own sign-out isn't used: it
+        # works on the whole account, so it would also sign them out of other sites (EchoFox, say).
+        self.core.log_app(f"Removed {email} from the map's friends list.")
+        return self.status()
+
+    def set_options(self, protocol=None, origin=None):
+        changes = {}
+        if protocol is not None:
+            if protocol not in PROTOCOLS:
+                raise ValueError("Unknown connection type.")
+            changes["protocol"] = protocol
+        if origin is not None:
+            if origin not in ORIGINS:
+                raise ValueError("Unknown address choice.")
+            if origin == "lan" and not net.lan_addresses():
+                raise ValueError("OrbisFox can't find this PC's home-network address.")
+            changes.update(origin=origin, origin_fallback=False)
+        if changes:
+            self._save(**changes)
+            if self.cfg["enabled"] and self.configured:
+                self._restart_cloudflared()   # the loop picks up the new listener address, route and protocol
         return self.status()
 
     def set_enabled(self, on):
@@ -337,6 +440,8 @@ class Remote:
                 "team_domain": c["team_domain"], "session_hours": c["session_hours"],
                 "has_api_token": bool(c["api_token"]), "cloudflared": self.find_cloudflared(),
                 "log": list(self.lines)[-12:], "permissions": cloudflare.TOKEN_PERMISSIONS,
+                "protocol": c["protocol"], "origin": c["origin"], "origin_fallback": c["origin_fallback"],
+                "reaches": f"{self.origin_host(c)}:{int(c['local_port'])}",
                 "local_map": f"http://127.0.0.1:{self.core.settings['panel'].get('port', 8765)}/map/index.html"}
 
 
@@ -390,6 +495,33 @@ def _handler(remote):
                 self.wfile.write(body)
 
     return H
+
+
+def process_started(pid):
+    """When a process started (an opaque number), or None if it isn't running."""
+    if os.name != "nt":
+        try:
+            with open(f"/proc/{int(pid)}/stat") as f:
+                return int(f.read().rsplit(")", 1)[1].split()[19])
+        except (OSError, ValueError, IndexError):
+            return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not k32.GetProcessTimes(h, *[ctypes.byref(t) for t in times]):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        k32.CloseHandle(h)
 
 
 def _html(s):

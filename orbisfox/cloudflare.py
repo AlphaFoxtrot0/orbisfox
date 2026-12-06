@@ -146,9 +146,11 @@ def tunnel_token(cf, account, tunnel_id):
     return tok
 
 
-def route_tunnel(cf, account, tunnel_id, host, local_port):
+def route_tunnel(cf, account, tunnel_id, host, local_port, origin="127.0.0.1"):
+    """Tells the tunnel where OrbisFox's listener is. Normally 127.0.0.1; the PC's home-network
+    address when a VPN keeps cloudflared from reaching 127.0.0.1."""
     cf.call("PUT", f"/accounts/{account}/cfd_tunnel/{tunnel_id}/configurations",
-            {"config": {"ingress": [{"hostname": host, "service": f"http://127.0.0.1:{int(local_port)}"},
+            {"config": {"ingress": [{"hostname": host, "service": f"http://{origin}:{int(local_port)}"},
                                     {"service": "http_status:404"}]}})
 
 
@@ -215,12 +217,8 @@ def ensure_app(cf, account, host, policy_id, session_hours=720):
     return app["id"], aud
 
 
-def revoke(cf, account, email):
-    """Signs someone out of Access everywhere (their next visit asks them to log in again)."""
-    cf.call("POST", f"/accounts/{account}/access/organizations/revoke_user", {"email": email})
-
-
-def setup(token, host, emails, local_port, known=None, session_hours=720, http=None, log=lambda m: None):
+def setup(token, host, emails, local_port, known=None, session_hours=720, http=None, log=lambda m: None,
+          origin="127.0.0.1"):
     """Creates or updates everything. Returns what OrbisFox keeps (ids, tunnel token, team domain, aud)."""
     known = dict(known or {})
     cf = Client(token, http)
@@ -234,7 +232,7 @@ def setup(token, host, emails, local_port, known=None, session_hours=720, http=N
     ensure_pin_login(cf, account)
     log("Setting up the tunnel...")
     tid = ensure_tunnel(cf, account, known.get("tunnel") if known.get("account") == account else None)
-    route_tunnel(cf, account, tid, host, local_port)
+    route_tunnel(cf, account, tid, host, local_port, origin)
     ttoken = tunnel_token(cf, account, tid)
     # The login goes up before the address points anywhere, so there is never a moment without it.
     log("Setting up the login...")

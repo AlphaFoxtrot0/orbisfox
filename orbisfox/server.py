@@ -359,7 +359,7 @@ class Supervisor:
         """Stop or restart after warning the players. seconds=0 acts now.
 
         `kind` marks an automated action ("daily", "watchdog", "update"): operators in game can veto
-        it, and after a veto it is refused until its cool-down ends. Returns False when refused.
+        it, and after a veto that kind is refused until its cool-down ends. Returns False when refused.
         Nobody online means no warnings and no veto window: it acts at once."""
         if action not in ("stop", "restart"):
             raise ValueError("Unknown action.")

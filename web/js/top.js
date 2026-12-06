@@ -211,8 +211,11 @@ export function renderNotices() {
     for (const [kind, secs] of Object.entries(vt.cooldowns || {})) {
       const what = { daily: "scheduled restart", watchdog: "recovery restart", update: "automatic update" }[kind] || kind;
       const last = (vt.history || []).filter((x) => x.kind === kind).pop();
-      out.push(notice("info", "shield", `${last ? last.player : "An operator"} cancelled the ${what}`,
-        `OrbisFox will try again in about ${Math.max(1, Math.round(secs / 60))} minute${secs > 90 ? "s" : ""}.`));
+      const next = {
+        daily: "Skipped. The server restarts at its next scheduled time.",
+        update: "It will be installed once nobody is online.",
+      }[kind] || `OrbisFox tries again in about ${Math.max(1, Math.round(secs / 60))} minute${secs > 90 ? "s" : ""} if the server is still struggling.`;
+      out.push(notice("info", "shield", `${last ? last.player : "An operator"} cancelled the ${what}`, next));
     }
     if (sv.auth_prompt && (sv.auth_prompt.url || sv.auth_prompt.code)) {
       const url = sv.auth_prompt.url || "https://accounts.hytale.com/device";

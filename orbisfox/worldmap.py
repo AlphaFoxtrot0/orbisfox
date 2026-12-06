@@ -23,7 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__
+from . import __version__, net
 from .settings import APP_DIR
 
 VIEWER_SRC = os.path.join(APP_DIR, "web", "livemap")
@@ -33,16 +33,8 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 
 def lan_addresses():
-    """This PC's likely LAN address(es), for showing the share link."""
-    out = []
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("10.255.255.255", 1))   # no packet is sent; picks the outgoing interface
-        out.append(s.getsockname()[0])
-        s.close()
-    except OSError:
-        pass
-    return [a for a in out if not a.startswith("127.")]
+    """This PC's home-network address(es), for showing the share link (skips VPN adapters)."""
+    return net.lan_addresses()
 
 
 class WorldMap:

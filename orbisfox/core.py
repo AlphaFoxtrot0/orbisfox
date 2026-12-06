@@ -51,7 +51,7 @@ class Core:
         self.appupdates = AppUpdates(self)
         self.remote = Remote(self)
         self.argv = []
-        self._daily_retry = None      # (label) of a daily restart an operator vetoed
+        self.update_vetoed = None     # server version whose install an operator cancelled in game
         self.peak_players = 0
         self.auth_prompt = None       # {"url", "code"} when the server asks to be signed in
         self.auth_needed = False
@@ -212,7 +212,6 @@ class Core:
             pass
 
     def on_server_exit(self, code):
-        self._daily_retry = None
         self.whitelist_live = None   # config.json is the truth again once the server has stopped
         self._access = None
         self.players.all_left()
@@ -327,15 +326,8 @@ class Core:
     def _daily_restarts(self):
         r = self.settings["restarts"]
         if not self.server.running or not r.get("daily"):
-            self._daily_retry = None
             return
         tmpl = r.get("message") or "Server restarting in {time}."
-        if self._daily_retry and not self.server.pending and not self.vetoes.blocked("daily"):
-            # An operator cancelled it; the cool-down is over, so try again (with a short warning).
-            label, self._daily_retry = self._daily_retry, None
-            if not self.server.schedule("restart", 60, label, message=tmpl, kind="daily"):
-                self._daily_retry = label
-            return
         warn = max([int(x) for x in r.get("warn_minutes") or [0]] + [0]) * 60
         now = dt.datetime.now()
         for hhmm in r["daily"]:
@@ -350,9 +342,8 @@ class Core:
             left = (at - now).total_seconds()
             if left <= warn and key not in self._schedule_done and not self.server.pending:
                 self._schedule_done.add(key)
-                label = f"daily restart at {hhmm}"
-                if not self.server.schedule("restart", max(0, int(left)), label, message=tmpl, kind="daily"):
-                    self._daily_retry = label
+                # A vetoed daily restart is skipped, not retried: the next one is at its usual time.
+                self.server.schedule("restart", max(0, int(left)), f"daily restart at {hhmm}", message=tmpl, kind="daily")
 
     def _periodic_app_update(self):
         au, up = self.settings.get("app_updates", {}), self.appupdates
@@ -365,9 +356,11 @@ class Core:
             up.install(warn=False)
 
     def on_vetoed(self, kind, label):
-        """Called after an operator cancels an automated action."""
-        if kind == "daily":
-            self._daily_retry = label
+        """Called after an operator cancels an automated action. A scheduled restart is simply
+        skipped. An update isn't installed with players on again; it goes in once nobody is online.
+        A recovery restart may try again after the cool-down if the server is still struggling."""
+        if kind == "update":
+            self.update_vetoed = (self.updates.latest or {}).get("version") or True
 
     def _periodic_backup(self):
         every = int(self.settings["backups"].get("every_minutes") or 0)
@@ -403,7 +396,7 @@ class Core:
         if not self.players.online:
             self.log_app("Installing the server update automatically (nobody is online).")
             self.updates.install("auto", warn=False)
-        elif mode == "always":
+        elif mode == "always" and self.update_vetoed not in (True, (self.updates.latest or {}).get("version")):
             self.log_app("Installing the server update automatically; players get 5 minutes' warning.")
             self.updates.install("auto", warn=True, automated=True)
 

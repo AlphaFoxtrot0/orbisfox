@@ -212,6 +212,11 @@ def remote_enable(core, body, query):
     return _cf_errors(lambda: core.remote.set_enabled(bool(body.get("on"))))
 
 
+@r.post("/api/remote/options")
+def remote_options(core, body, query):
+    return _cf_errors(lambda: core.remote.set_options(body.get("protocol"), body.get("origin")))
+
+
 @r.post("/api/remote/remove")
 def remote_remove(core, body, query):
     return _cf_errors(core.remote.remove_everything)

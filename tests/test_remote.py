@@ -16,7 +16,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from orbisfox import accessjwt, cloudflare
+from orbisfox import accessjwt, cloudflare, net, remote as remote_mod
 from orbisfox.settings import Settings
 
 TEAM = "orbisfriends.cloudflareaccess.com"
@@ -302,6 +302,125 @@ class TunnelListener(unittest.TestCase):
             urllib.request.build_opener(NoRedirect).open(req, timeout=5)
         except urllib.error.HTTPError as e:
             self.assertEqual((e.code, e.headers["Location"]), (302, "/map/"))
+
+
+# ------------------------------------------------------------------------------ VPNs and other tunnels
+class HomeNetworkAddress(unittest.TestCase):
+    def test_vpn_and_virtual_adapters_are_left_out(self):
+        adapters = [
+            {"ip": "10.8.0.5", "name": "NordLynx", "desc": "NordLynx Tunnel", "gw": True},
+            {"ip": "10.2.0.2", "name": "Ethernet 3", "desc": "TAP-Windows Adapter V9", "gw": True},
+            {"ip": "172.27.16.1", "name": "vEthernet (WSL)", "desc": "Hyper-V Virtual Ethernet Adapter", "gw": False},
+            {"ip": "192.168.1.40", "name": "Ethernet", "desc": "Realtek PCIe GbE", "gw": True},
+            {"ip": "169.254.3.3", "name": "Wi-Fi", "desc": "Intel Wi-Fi 6", "gw": False},
+            {"ip": "8.8.8.8", "name": "Odd", "desc": "Public address", "gw": True},
+        ]
+        # With the VPN on, the "route" answer is the VPN's address; the physical one wins anyway.
+        self.assertEqual(net.pick_lan(adapters, guess="10.8.0.5"), ["192.168.1.40"])
+
+    def test_order_and_fallback(self):
+        two = [{"ip": "192.168.1.40", "name": "Ethernet", "desc": "", "gw": False},
+               {"ip": "192.168.1.41", "name": "Wi-Fi", "desc": "", "gw": True},
+               {"ip": "192.168.1.42", "name": "Ethernet 2", "desc": "", "gw": True}]
+        self.assertEqual(net.pick_lan(two), ["192.168.1.41", "192.168.1.42", "192.168.1.40"])
+        self.assertEqual(net.pick_lan(two, guess="192.168.1.42")[0], "192.168.1.42")
+        self.assertEqual(net.pick_lan([], guess="192.168.0.9"), ["192.168.0.9"])
+        self.assertEqual(net.pick_lan([], guess="127.0.0.1"), [])
+
+
+class TunnelBehindVpn(unittest.TestCase):
+    def setUp(self):
+        from orbisfox.remote import Remote
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        s = Settings(os.path.join(self.tmp, "s.json"))
+        s.update({"remote": {"enabled": True, "host": "hytale.example.com", "owner": "me@example.com", "local_port": 8768,
+                             "team_domain": TEAM, "aud": AUD, "tunnel_token": "x", "api_token": "tok",
+                             "ids": {"account": "acc1", "tunnel": "t1", "policy": "p1"}}})
+        self.logs = []
+        core = types.SimpleNamespace(settings=s, data_dir=self.tmp, log_app=lambda m, **k: self.logs.append(m),
+                                     hub=types.SimpleNamespace(publish=lambda *a: None))
+        self.remote = Remote(core)
+        self.fake = FakeCloudflare()
+        real_req, real_lan = cloudflare.net.request, net.lan_addresses
+        cloudflare.net.request = self.fake
+        net.lan_addresses = lambda max_age=300: ["192.168.1.40"]
+        self.addCleanup(setattr, cloudflare.net, "request", real_req)
+        self.addCleanup(setattr, net, "lan_addresses", real_lan)
+
+    def test_normally_127_0_0_1_and_no_cloudflare_calls(self):
+        self.assertEqual(self.remote.origin_host(), "127.0.0.1")
+        self.remote._ensure_route()
+        self.assertEqual(self.fake.calls, [])
+
+    def test_switches_to_the_home_address_when_cloudflared_cant_reach_it(self):
+        line = ('2026-12-06T10:00:00Z ERR  error="Unable to reach the origin service. The service may be down or it '
+                'may not be responding to traffic from cloudflared: dial tcp 127.0.0.1:8768: connectex: An attempt was '
+                'made to access a socket in a way forbidden by its access permissions."')
+        self.remote._origin_unreachable(line)
+        self.assertTrue(self.remote.cfg["origin_fallback"])
+        self.assertEqual(self.remote.origin_host(), "192.168.1.40")
+        self.remote._ensure_route()
+        self.assertEqual(self.fake.config["config"]["ingress"][0],
+                         {"hostname": "hytale.example.com", "service": "http://192.168.1.40:8768"})
+        self.assertEqual(self.remote.cfg["routed_to"], "192.168.1.40:8768")
+        n = len(self.fake.calls)
+        self.remote._ensure_route()           # nothing changed: Cloudflare isn't asked again
+        self.assertEqual(len(self.fake.calls), n)
+        # Choosing "This PC only" by hand moves it back.
+        self.remote.set_options(origin="local")
+        self.remote._ensure_route()
+        self.assertEqual(self.fake.config["config"]["ingress"][0]["service"], "http://127.0.0.1:8768")
+
+    def test_manual_choice_is_left_alone(self):
+        self.remote.set_options(origin="local")
+        self.remote._origin_unreachable("Unable to reach the origin service ... 127.0.0.1:8768")
+        self.assertFalse(self.remote.cfg["origin_fallback"])
+        self.assertEqual(self.remote.origin_host(), "127.0.0.1")
+
+    def test_http2_by_default(self):
+        self.assertEqual(self.remote.cfg["protocol"], "http2")
+        with self.assertRaises(ValueError):
+            self.remote.set_options(protocol="carrier-pigeon")
+        self.assertEqual(self.remote.set_options(protocol="quic")["protocol"], "quic")
+
+    def test_removing_a_friend_doesnt_sign_them_out_elsewhere(self):
+        self.remote.add_friend("pal@example.com")
+        self.remote.remove_friend("pal@example.com")
+        self.assertFalse([c for c in self.fake.calls if "revoke" in c[1]])
+        self.assertEqual(self.fake.policies["p1"]["include"], [{"email": {"email": "me@example.com"}}])
+
+    def test_leftover_cloudflared_must_be_the_same_process(self):
+        killed = []
+        real_run, real_started = remote_mod.subprocess.run, remote_mod.process_started
+        remote_mod.subprocess.run = lambda args, **k: killed.append(args)
+        self.addCleanup(setattr, remote_mod.subprocess, "run", real_run)
+        self.addCleanup(setattr, remote_mod, "process_started", real_started)
+        pidfile = os.path.join(self.tmp, "cloudflared.pid")
+
+        def leftover(content, now_started):
+            with open(pidfile, "w") as f:
+                f.write(content)
+            remote_mod.process_started = lambda pid: now_started
+            killed.clear()
+            self.remote._kill_leftover()
+            self.assertFalse(os.path.exists(pidfile))
+            return list(killed)
+        # After a reboot PID 4321 is someone else's cloudflared (EchoFox's tunnel): started at another time.
+        self.assertEqual(leftover(json.dumps({"pid": 4321, "started": 111}), 222), [])
+        # The old plain-number file can't be checked, so it is left alone.
+        self.assertEqual(leftover("4321", 111), [])
+        # Not running any more.
+        self.assertEqual(leftover(json.dumps({"pid": 4321, "started": 111}), None), [])
+        # Really the one OrbisFox started.
+        got = leftover(json.dumps({"pid": 4321, "started": 111}), 111)
+        if os.name == "nt":
+            self.assertEqual(len(got), 1)
+            self.assertIn("4321", got[0])
+
+    def test_process_start_time(self):
+        self.assertIsNotNone(remote_mod.process_started(os.getpid()))
+        self.assertIsNone(remote_mod.process_started(2 ** 22 + 7))
 
 
 if __name__ == "__main__":

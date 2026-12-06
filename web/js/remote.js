@@ -68,8 +68,8 @@ function render(box, st, redraw) {
     h("div", { class: "list" },
       row(`${st.owner} (you)`, seen(st.owner_last_seen)),
       st.friends.map((f) => row(f.name ? `${f.name}  ·  ${f.email}` : f.email, `added ${ago(f.added)}  ·  ${seen(f.last_seen)}`,
-        h("button", { class: "btn ghost icon xs", "aria-label": `Remove ${f.email}`, title: "Remove (also signs them out)", onclick: async () => {
-          if (!(await confirmBox(`Remove ${f.name || f.email}?`, "They can't open the map from now on, and Cloudflare signs them out.", "Remove", true))) return;
+        h("button", { class: "btn ghost icon xs", "aria-label": `Remove ${f.email}`, title: "Remove", onclick: async () => {
+          if (!(await confirmBox(`Remove ${f.name || f.email}?`, "They can't open the map from now on.", "Remove", true))) return;
           const r = await act("remote/friend", { action: "remove", email: f.email }, `${f.email} removed`);
           if (r) render(box, r, redraw);
         } }, icon("x", "sm"))))),
@@ -79,7 +79,7 @@ function render(box, st, redraw) {
       "OBS on this PC: use ", h("span", { class: "mono", style: { color: "var(--ink)" } }, `${st.local_map}?overlay=1`), " (no sign-in needed). ",
       "OBS on another PC: add the link as a Browser source, right-click it, choose Interact and sign in once."),
     h("details", { style: { marginBottom: "12px" } }, h("summary", { class: "muted", style: { cursor: "pointer" } }, "Cloudflare settings"),
-      h("div", { style: { marginTop: "10px" } }, renderSetup(h("div"), st, true),
+      h("div", { style: { marginTop: "10px" } }, renderSetup(h("div"), st, true), connection(st, (r) => render(box, r, redraw)),
         h("div", { class: "row", style: { marginTop: "8px" } },
           h("button", { class: "btn sm danger", onclick: async () => {
             if (!(await confirmBox("Remove from Cloudflare?", `OrbisFox deletes its tunnel, login and DNS record for ${st.host}. Friends can't connect until you set it up again. Your friends list stays here.`, "Remove", true))) return;
@@ -87,6 +87,21 @@ function render(box, st, redraw) {
             if (r) { toast("Removed from Cloudflare", (r.problems || []).join(" ") || ""); render(box, r, redraw); }
           } }, icon("trash", "sm"), "Remove from Cloudflare")),
         st.log && st.log.length ? h("pre", { class: "mono", style: { fontSize: "12px", lineHeight: "17px", maxHeight: "180px", overflow: "auto", whiteSpace: "pre-wrap", marginTop: "10px", color: "var(--ink-muted)" } }, st.log.join("\n")) : null)));
+}
+
+// How the tunnel connects: HTTP/2 and the home-network address are what work with a VPN on.
+function connection(st, done) {
+  const pick = (key, choices, value) => h("select", { class: "input", onchange: async (e) => {
+    const r = await act("remote/options", { [key]: e.target.value }, "Tunnel restarting with the new setting");
+    if (r) done(r);
+  } }, choices.map(([v, t]) => h("option", { value: v, selected: value === v }, t)));
+  const field = (label, el, help) => h("label", { class: "field" }, h("span", { class: "label" }, label), el, help ? h("span", { class: "help" }, help) : null);
+  const auto = st.origin_fallback ? "Automatic (using the home-network address: a VPN blocked 127.0.0.1)" : "Automatic (switches if a VPN blocks 127.0.0.1)";
+  return h("div", { class: "field-row", style: { marginTop: "8px" } },
+    field("Connect to Cloudflare over", pick("protocol", [["http2", "HTTP/2, TCP 443 (works through VPNs)"], ["quic", "QUIC, UDP 7844"], ["auto", "Let cloudflared choose"]], st.protocol || "http2"),
+      "VPNs and firewalls often drop QUIC, which makes the link work only some of the time."),
+    field("Tunnel reaches OrbisFox at", pick("origin", [["auto", auto], ["local", "This PC only (127.0.0.1)"], ["lan", "This PC's home-network address"]], st.origin || "auto"),
+      st.reaches ? `Now: ${st.reaches}. Friends still need a Cloudflare login either way.` : null));
 }
 
 function renderSetup(box, st, again = false) {
