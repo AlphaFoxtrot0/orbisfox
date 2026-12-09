@@ -266,6 +266,17 @@ class FolderBrowser(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             fsbrowse.listdir(os.path.join(tmp, "nope"))
 
+    def test_only_the_server_pc_may_browse(self):
+        from orbisfox import routes
+        from orbisfox.httpd import ApiError
+        for path in ("/api/fs/list", "/api/fs/find"):
+            fn = routes.r.routes[("GET", path)]
+            with self.assertRaises(ApiError) as e:
+                fn(None, {}, {"_local": [""], "path": [""]})
+            self.assertEqual(e.exception.status, 403)
+        d = routes.r.routes[("GET", "/api/fs/list")](None, {}, {"_local": ["1"], "path": [""]})
+        self.assertIn("places", d)
+
 
 class SelfUpdate(unittest.TestCase):
     def make(self, fetched):

@@ -508,14 +508,22 @@ def open_folder(core, body, query):
     core.open_path(paths[which])
 
 
+def _local_only(query):
+    # The folder browser shows the PC's folder layout, so only the server PC itself may use it.
+    if not _q(query, "_local"):
+        raise ApiError(403, "Folders can only be browsed on the server PC.")
+
+
 @r.get("/api/fs/list")
 def fs_list(core, body, query):
+    _local_only(query)
     from . import fsbrowse
     return fsbrowse.listdir(_q(query, "path", ""))
 
 
 @r.get("/api/fs/find")
 def fs_find(core, body, query):
+    _local_only(query)
     from . import fsbrowse
     return fsbrowse.find_servers()
 
