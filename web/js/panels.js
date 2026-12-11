@@ -1,5 +1,5 @@
 // The side dock: one panel at a time, chosen from the hexagon rail.
-import { S, on, isRunning, isAlive } from "./store.js";
+import { S, on, isRunning, isAlive, worldLabel } from "./store.js";
 import {
   h, icon, api, act, toast, modal, confirmBox, promptBox, menu, clear, bytes, ago, duration, dateTime,
   distance, num, initials,
@@ -94,7 +94,7 @@ export async function openPlayer(uuidOrName) {
   const pos = online && online.x != null ? `${Math.round(online.x)}, ${Math.round(online.y)}, ${Math.round(online.z)}` : rec && rec.saved && rec.saved.x != null ? `${Math.round(rec.saved.x)}, ${Math.round(rec.saved.y)}, ${Math.round(rec.saved.z)} (last saved)` : "–";
   const facts = [
     ["Session", online ? duration(online.session) : "–"], ["Ping", online && online.ping != null ? `${online.ping} ms` : "–"],
-    ["World", (online && online.world) || (rec && rec.saved && rec.saved.world) || "–"], ["Position", pos],
+    ["World", worldLabel((online && online.world) || (rec && rec.saved && rec.saved.world)) || "–"], ["Position", pos],
     ["Total playtime", rec ? duration(rec.playtime) : "–"], ["Sessions", rec ? num(rec.sessions) : "–"],
     ["First seen", rec && rec.first_seen ? dateTime(rec.first_seen) : "–"], ["Last seen", online ? "now" : rec && rec.last_seen ? ago(rec.last_seen) : "–"],
   ];
@@ -129,7 +129,7 @@ function renderPlayers(body) {
     h("div", { class: `hexav ${p.op ? "op" : ""}` }, initials(p.name)),
     h("div", { class: "main" },
       h("div", { class: "name" }, p.name, p.op ? h("span", { class: "tag fox", style: { marginLeft: "8px" } }, "OP") : null),
-      h("div", { class: "sub" }, [p.world, duration(p.session), p.x != null ? `${Math.round(p.x)}, ${Math.round(p.z)}` : null].filter(Boolean).join("  ·  "))),
+      h("div", { class: "sub" }, [worldLabel(p.world), duration(p.session), p.x != null ? `${Math.round(p.x)}, ${Math.round(p.z)}` : null].filter(Boolean).join("  ·  "))),
     pingEl(p.ping),
     h("div", { class: "acts" },
       h("button", { class: "btn ghost icon xs", "aria-label": `Kick ${p.name}`, title: "Kick", onclick: async () => { if (await confirmBox(`Kick ${p.name}?`, "They can rejoin straight away.", "Kick")) act("players/action", { action: "kick", name: p.name }, `Kicked ${p.name}`); } }, icon("kick", "sm")),
@@ -297,8 +297,27 @@ async function renderWorld(body) {
         renderWorld(body);
       }
     } }, icon("save"), "Save settings")),
-    worldCfg.worlds.length ? [rule("Worlds"), h("div", { class: "list" }, worldCfg.worlds.map((w) => h("div", { class: "item" }, icon("map"),
-      h("div", { class: "main" }, h("div", { class: "name" }, w.name), h("div", { class: "sub" }, [w.seed != null ? `Seed ${w.seed}` : null, w.pvp ? "PvP on" : "PvP off"].filter(Boolean).join("  ·  "))))))] : null);
+    worldCfg.worlds.length ? [rule("Worlds"), h("div", { class: "list" }, worldCfg.worlds.map((w) => {
+      const label = worldLabel(w.name);
+      return h("div", { class: "item" }, icon("map"),
+        h("div", { class: "main" }, h("div", { class: "name" }, label),
+          h("div", { class: "sub" }, [label !== w.name ? `Folder ${w.name}` : null, w.pending_name ? "Name used after the next restart" : null,
+            w.seed != null ? `Seed ${w.seed}` : null, w.pvp ? "PvP on" : "PvP off"].filter(Boolean).join("  ·  "))),
+        h("div", { class: "acts" }, h("button", { class: "btn ghost icon xs", "aria-label": `Rename ${label}`, title: "Rename", onclick: () => renameWorld(w.name, body) }, icon("edit", "sm"))));
+    }))] : null);
+}
+
+async function renameWorld(world, body) {
+  const name = await promptBox("Rename world", {
+    label: "Name players see", value: worldLabel(world), placeholder: world, okLabel: "Rename",
+    help: `Shown in game ("Player has joined ${worldLabel(world)}") and in OrbisFox. The folder (${world}) stays, so warps and saves keep working. Leave blank to use the folder name.`,
+  });
+  if (name === null) return;
+  const r = await act("world/name", { world, name });
+  if (r === undefined) return;
+  S.settings.world_names = { ...(S.settings.world_names || {}), [world]: r.name || "" };
+  toast(r.name ? `Renamed to ${r.name}` : `Back to ${world}`, r.pending ? "Players see the new name after the next restart." : "Players see it from the next start.");
+  renderWorld(body);
 }
 
 // ============================================================================ backups
@@ -536,7 +555,7 @@ async function renderPerf(body, fresh = true) {
     lineChart([{ label: "Tick rate", color: "#4DC4D8", values: hist.map((x) => x.tps), fill: true, fmt: (v) => `${v.toFixed(0)}/30` },
       { label: "Players", color: "#E8B029", values: hist.map((x) => x.players), fmt: (v) => String(v) }], { max: 32 }),
     worlds.length ? h("table", { class: "tbl", style: { marginTop: "12px" } }, h("thead", null, h("tr", null, ["World", "TPS", "Chunks", "Players", "Response"].map((x, i) => h("th", { class: i ? "r" : "" }, x)))),
-      h("tbody", null, worlds.map((w) => h("tr", null, h("td", null, w.name), h("td", { class: "r" }, w.tps != null ? w.tps.toFixed(1) : "–"), h("td", { class: "r" }, num(w.chunks)), h("td", { class: "r" }, num(w.players)),
+      h("tbody", null, worlds.map((w) => h("tr", null, h("td", { title: worldLabel(w.name) !== w.name ? w.name : null }, worldLabel(w.name)), h("td", { class: "r" }, w.tps != null ? w.tps.toFixed(1) : "–"), h("td", { class: "r" }, num(w.chunks)), h("td", { class: "r" }, num(w.players)),
         h("td", { class: "r" }, w.latency_ms != null ? (w.latency_ms >= 1000 ? `${(w.latency_ms / 1000).toFixed(1)} s` : `${w.latency_ms} ms`) : "–"))))) : bridgeNote("Per-world tick rate, chunk counts and response times"),
     rule("Suggestions"),
     perfData.tips.length ? h("div", { class: "col" }, perfData.tips.map((t) => h("div", { class: `note ${t.level === "warn" ? "warn" : ""}` }, icon(t.level === "warn" ? "alert" : "info"),

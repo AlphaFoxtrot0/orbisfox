@@ -80,8 +80,13 @@ class Core:
             self.remote.start()
         except OSError as e:
             self.log_app(f"Couldn't start remote viewing: {e}", level="warn")
-        if self.server_dir():
+        sd = self.server_dir()
+        if sd:
             threading.Thread(target=self.memories.catalog, daemon=True).start()
+            try:   # names the worlds already have in game show in the panel from the start
+                self.settings.adopt_world_names(hytale.world_display_names(sd))
+            except OSError:
+                pass
         if self.settings["auto_start"] and self.server_dir() and not self.orphan:
             threading.Thread(target=lambda: self._safe_start("OrbisFox opened"), daemon=True).start()
         threading.Thread(target=self.updates.check, daemon=True).start()

@@ -100,6 +100,7 @@ DEFAULTS = {
     },
     "plugin_port": 8766,       # where the OrbisFox companion plugin reports (localhost only)
     "player_names": {},        # uuid -> last known name (filled in as players are seen)
+    "world_names": {},         # world folder name -> in-game name (its DisplayName; "" = use the folder name)
 }
 
 
@@ -138,6 +139,23 @@ class Settings:
         with self._lock:
             _merge(self.data, changes)
             self.save()
+
+    def set_world_name(self, world, name):
+        """Sets a world's in-game name. "" means "use the folder name" and is kept (not removed), so
+        an old DisplayName still on disk isn't adopted back before the server restarts."""
+        with self._lock:
+            self.data.setdefault("world_names", {})[world] = name or ""
+            self.save()
+
+    def adopt_world_names(self, on_disk):
+        """Worlds OrbisFox hasn't named yet take the DisplayName the server already has."""
+        with self._lock:
+            names = self.data.setdefault("world_names", {})
+            new = {k: v for k, v in on_disk.items() if k not in names and v}
+            if new:
+                names.update(new)
+                self.save()
+            return bool(new)
 
     def save(self):
         with self._lock:

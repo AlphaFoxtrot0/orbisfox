@@ -252,6 +252,39 @@ def firewall_allow(core, body, query):
 
 
 # ------------------------------------------------------------------------------- world
+WORLD_NAME_MAX = 40
+
+
+def _sync_world_names(core, sd):
+    if core.settings.adopt_world_names(hytale.world_display_names(sd)):
+        core.hub.publish("settings", core.settings.public())
+
+
+@r.post("/api/world/name")
+def world_name(core, body, query):
+    """Sets the name players see for a world ("X has joined <name>"): its DisplayName. The folder,
+    and so warps, player saves and commands like `world load`, keep the folder name."""
+    sd = core.server_dir()
+    if not sd:
+        raise ApiError(409, "Set the server folder first.")
+    world = str(body.get("world") or "").strip()
+    if not world or world not in {w["name"] for w in hytale.worlds(sd)}:
+        raise ApiError(400, "That world was not found in universe/worlds.")
+    name = " ".join(str(body.get("name") or "").split())   # no newlines, tabs or runs of spaces
+    if len(name) > WORLD_NAME_MAX:
+        raise ApiError(400, f"Keep the name to {WORLD_NAME_MAX} characters or fewer.")
+    if name == world:
+        name = ""
+    core.settings.set_world_name(world, name)
+    # The server rewrites world configs while it runs, so a running server gets it on its next start.
+    pending = core.server.alive
+    if not pending:
+        hytale.apply_world_names(sd, {world: name})
+    core.hub.publish("settings", core.settings.public())
+    core.worldmap.refresh_worlds()
+    return {"world": world, "name": name, "pending": pending}
+
+
 @r.post("/api/world/time")
 def world_time(core, body, query):
     _need_running(core)
@@ -293,7 +326,12 @@ def world_config(core, body, query):
     out["GameMode"] = (cfg.get("Defaults") or {}).get("GameMode")
     pending = core.settings.get("pending_config") or {}
     out.update(pending)
-    return {"config": out, "exists": bool(cfg), "worlds": hytale.worlds(sd), "running": core.server.alive,
+    worlds = hytale.worlds(sd)
+    _sync_world_names(core, sd)
+    names = core.settings.get("world_names") or {}
+    for w in worlds:   # a name set while the server runs is written on its next start
+        w["pending_name"] = w["name"] in names and names[w["name"]] != w["display_name"]
+    return {"config": out, "exists": bool(cfg), "worlds": worlds, "running": core.server.alive,
             "pending": sorted(pending)}
 
 

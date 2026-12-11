@@ -537,11 +537,40 @@ def worlds(server_dir):
             wdir = os.path.join(base, name)
             if os.path.isdir(wdir):
                 cfg = read_json(os.path.join(wdir, "config.json"), {}) or {}
-                out.append({"name": name, "seed": cfg.get("Seed"), "pvp": cfg.get("IsPvpEnabled"),
+                out.append({"name": name, "display_name": cfg.get("DisplayName") or "", "seed": cfg.get("Seed"),
+                            "pvp": cfg.get("IsPvpEnabled"),
                             "pregen": (cfg.get("ChunkConfig") or {}).get("PregenerateRegion")})
     except OSError:
         pass
     return out
+
+
+def world_display_names(server_dir):
+    """Folder name -> the DisplayName in that world's config.json ("" when it has none)."""
+    return {w["name"]: w["display_name"] for w in worlds(server_dir)}
+
+
+def apply_world_names(server_dir, names):
+    """Writes each world's DisplayName (the name players see, e.g. "X has joined <name>") into
+    universe/worlds/<folder>/config.json. "" removes it, so the server falls back to the folder name.
+    The folder itself is never renamed: warps, player saves and Defaults.World point at it.
+    Only while the server is stopped: it rewrites these files while running. Returns the folders changed."""
+    changed = []
+    base = os.path.join(server_dir, "universe", "worlds")
+    for folder, name in (names or {}).items():
+        path = os.path.join(base, folder, "config.json")
+        if not folder or os.path.dirname(folder) or not os.path.isfile(path):
+            continue
+        cfg = read_json(path, None)
+        if not isinstance(cfg, dict) or (cfg.get("DisplayName") or "") == (name or ""):
+            continue
+        if name:
+            cfg["DisplayName"] = name
+        else:
+            cfg.pop("DisplayName", None)
+        write_json(path, cfg)
+        changed.append(folder)
+    return changed
 
 
 def log_files(server_dir):
