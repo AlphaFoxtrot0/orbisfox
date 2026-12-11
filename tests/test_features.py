@@ -348,14 +348,21 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class WorldNicknames(unittest.TestCase):
+class WorldNames(unittest.TestCase):
+    """World names become the world's DisplayName ("X has joined <name>"); the folder never moves."""
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         from orbisfox.worldmap import WorldMap
         self.published = []
+        self.sd = os.path.join(self.tmp, "Server")
+        self.wcfg = os.path.join(self.sd, "universe", "worlds", "default", "config.json")
+        os.makedirs(os.path.dirname(self.wcfg))
+        with open(self.wcfg, "w") as f:
+            json.dump({"Version": 4, "Seed": 7}, f)
+        self.server = types.SimpleNamespace(alive=False)
         self.core = types.SimpleNamespace(settings=Settings(os.path.join(self.tmp, "settings.json")),
-                                          data_dir=self.tmp,
+                                          data_dir=self.tmp, server=self.server, server_dir=lambda: self.sd,
                                           hub=types.SimpleNamespace(publish=lambda *a: self.published.append(a)))
         self.core.settings.update({"map": {"dir": os.path.join(self.tmp, "map")}})
         self.core.worldmap = WorldMap(self.core)
@@ -363,35 +370,63 @@ class WorldNicknames(unittest.TestCase):
         with open(os.path.join(self.tmp, "map", "default", "index.json"), "w") as f:
             json.dump({"regions": [[0, 0, 1]]}, f)
 
-    def rename(self, world, name):
+    def route(self, method, path, body=None):
         from orbisfox import routes
-        return routes.r.routes[("POST", "/api/world/name")](self.core, {"world": world, "name": name}, {})
+        return routes.r.routes[(method, path)](self.core, body or {}, {})
+
+    def rename(self, world, name):
+        return self.route("POST", "/api/world/name", {"world": world, "name": name})
+
+    def display_name(self):
+        with open(self.wcfg) as f:
+            return json.load(f).get("DisplayName")
 
     def map_worlds(self):
         with open(os.path.join(self.tmp, "map", "worlds.json")) as f:
             return {w["name"]: w["label"] for w in json.load(f)["worlds"]}
 
-    def test_rename_saves_publishes_and_reaches_the_map(self):
-        self.assertEqual(self.rename("default", "  Fox   Den "), {"world": "default", "name": "Fox Den"})
-        self.assertEqual(self.core.settings.get("world_names"), {"default": "Fox Den"})
+    def test_stopped_server_gets_the_display_name_now(self):
+        r = self.rename("default", "  Altashioz  ")
+        self.assertEqual(r, {"world": "default", "name": "Altashioz", "pending": False})
+        self.assertEqual(self.display_name(), "Altashioz")
+        self.assertTrue(os.path.isdir(os.path.dirname(self.wcfg)))     # folder not renamed
+        self.assertEqual(self.map_worlds(), {"default": "Altashioz"})
         self.assertTrue(any(kind == "settings" for kind, *_ in self.published))
-        self.assertEqual(self.map_worlds(), {"default": "Fox Den"})
-        # It survives a restart of OrbisFox.
-        self.assertEqual(Settings(self.core.settings.path).get("world_names"), {"default": "Fox Den"})
 
-    def test_blank_or_original_name_clears_it(self):
-        self.rename("default", "Fox Den")
-        self.rename("default", "")
-        self.assertEqual(self.core.settings.get("world_names"), {})
+    def test_running_server_gets_it_on_the_next_start(self):
+        from orbisfox.server import Supervisor
+        self.server.alive = True
+        self.assertTrue(self.rename("default", "Altashioz")["pending"])
+        self.assertIsNone(self.display_name())
+        self.assertTrue(self.route("GET", "/api/world/config")["worlds"][0]["pending_name"])
+        logs = []
+        fake = types.SimpleNamespace(core=types.SimpleNamespace(settings=self.core.settings, log_app=lambda m, **k: logs.append(m)))
+        Supervisor._apply_world_names(fake, self.sd)
+        self.assertEqual(self.display_name(), "Altashioz")
+        self.assertIn("default", logs[0])
+
+    def test_clearing_removes_it_and_is_not_adopted_back(self):
+        self.rename("default", "Altashioz")
+        self.server.alive = True
+        self.rename("default", "")          # old DisplayName is still on disk until the restart
+        self.route("GET", "/api/world/config")
+        self.assertEqual(self.core.settings.get("world_names"), {"default": ""})
+        self.server.alive = False
+        self.rename("default", "default")   # same as the folder = no DisplayName
+        self.assertIsNone(self.display_name())
         self.assertEqual(self.map_worlds(), {"default": "default"})
-        self.rename("default", "Fox Den")
-        self.rename("default", "default")
-        self.assertEqual(self.core.settings.get("world_names"), {})
 
-    def test_rejects_missing_world_and_long_names(self):
+    def test_existing_display_name_is_adopted(self):
+        with open(self.wcfg, "w") as f:
+            json.dump({"DisplayName": "Altashioz"}, f)
+        cfg = self.route("GET", "/api/world/config")
+        self.assertEqual(cfg["worlds"][0]["display_name"], "Altashioz")
+        self.assertFalse(cfg["worlds"][0]["pending_name"])
+        self.assertEqual(self.core.settings.get("world_names"), {"default": "Altashioz"})
+
+    def test_rejects_unknown_world_and_long_names(self):
         from orbisfox.httpd import ApiError
-        with self.assertRaises(ApiError):
-            self.rename("", "Fox Den")
-        with self.assertRaises(ApiError):
-            self.rename("default", "x" * 41)
+        for world, name in (("", "x"), ("nope", "x"), ("../default", "x"), ("default", "x" * 41)):
+            with self.assertRaises(ApiError):
+                self.rename(world, name)
         self.assertEqual(self.core.settings.get("world_names"), {})

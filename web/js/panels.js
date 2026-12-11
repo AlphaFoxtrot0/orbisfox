@@ -301,23 +301,23 @@ async function renderWorld(body) {
       const label = worldLabel(w.name);
       return h("div", { class: "item" }, icon("map"),
         h("div", { class: "main" }, h("div", { class: "name" }, label),
-          h("div", { class: "sub" }, [label !== w.name ? `Folder ${w.name}` : null, w.seed != null ? `Seed ${w.seed}` : null, w.pvp ? "PvP on" : "PvP off"].filter(Boolean).join("  ·  "))),
+          h("div", { class: "sub" }, [label !== w.name ? `Folder ${w.name}` : null, w.pending_name ? "Name used after the next restart" : null,
+            w.seed != null ? `Seed ${w.seed}` : null, w.pvp ? "PvP on" : "PvP off"].filter(Boolean).join("  ·  "))),
         h("div", { class: "acts" }, h("button", { class: "btn ghost icon xs", "aria-label": `Rename ${label}`, title: "Rename", onclick: () => renameWorld(w.name, body) }, icon("edit", "sm"))));
     }))] : null);
 }
 
 async function renameWorld(world, body) {
   const name = await promptBox("Rename world", {
-    label: "Name", value: worldLabel(world), placeholder: world, okLabel: "Rename",
-    help: `Shown in OrbisFox and on the map. The world's folder (${world}) and in-game commands keep the original name. Leave blank to go back to it.`,
+    label: "Name players see", value: worldLabel(world), placeholder: world, okLabel: "Rename",
+    help: `Shown in game ("Player has joined ${worldLabel(world)}") and in OrbisFox. The folder (${world}) stays, so warps and saves keep working. Leave blank to use the folder name.`,
   });
   if (name === null) return;
-  const r = await act("world/name", { world, name }, name && name !== world ? `Renamed to ${name}` : `Back to ${world}`);
-  if (r !== undefined) {
-    S.settings.world_names = { ...(S.settings.world_names || {}) };
-    if (r && r.name) S.settings.world_names[world] = r.name; else delete S.settings.world_names[world];
-    renderWorld(body);
-  }
+  const r = await act("world/name", { world, name });
+  if (r === undefined) return;
+  S.settings.world_names = { ...(S.settings.world_names || {}), [world]: r.name || "" };
+  toast(r.name ? `Renamed to ${r.name}` : `Back to ${world}`, r.pending ? "Players see the new name after the next restart." : "Players see it from the next start.");
+  renderWorld(body);
 }
 
 // ============================================================================ backups

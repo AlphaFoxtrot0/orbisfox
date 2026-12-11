@@ -133,6 +133,7 @@ class Supervisor:
                 raise
             sd = lay["server_dir"]
             self._apply_pending_config(sd)
+            self._apply_world_names(sd)
             env = dict(os.environ)
             env["ORBISFOX_BRIDGE_PORT"] = str(self.core.settings["plugin_port"])
             env["ORBISFOX_BRIDGE_TOKEN"] = self.core.bridge.token
@@ -250,6 +251,16 @@ class Supervisor:
             self.core.log_app(f"Could not apply the saved server settings: {e}", level="error")
             return
         self.core.settings.update({"pending_config": None})
+
+    def _apply_world_names(self, sd):
+        """World names set in the panel become each world's DisplayName (what players see)."""
+        try:
+            changed = hytale.apply_world_names(sd, self.core.settings.get("world_names") or {})
+        except (ValueError, OSError) as e:
+            self.core.log_app(f"Could not write the world names: {e}", level="error")
+            return
+        if changed:
+            self.core.log_app("Applied world names: " + ", ".join(changed) + ".")
 
     def send(self, line, echo=True, source="user"):
         """Writes one console command. Returns the line as sent."""
