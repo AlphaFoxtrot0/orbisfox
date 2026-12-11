@@ -225,6 +225,9 @@ backup and keeps the damaged file aside; it never quietly starts over with defau
 - **Changing config.json by hand:** stop the server first; it rewrites its settings while running.
   The World panel handles this for you: view distance and player limit change live, and the rest is
   saved and written just before the server next starts.
+- **Renaming a world:** *World → Worlds →* the pencil next to a world gives it a nickname that shows
+  everywhere in OrbisFox and on the map. The world's folder and save are left alone, so in-game
+  commands (`/tp`, `world load`) still use the original name. Clear the name to go back.
 - **The shared map (or the panel) times out on another device:** Windows Firewall is blocking it,
   often because its "Allow access?" prompt was dismissed. The map window and Settings show a warning
   with **Allow through firewall**; approve Windows' prompt on the server PC. The rule only admits

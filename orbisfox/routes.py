@@ -252,6 +252,24 @@ def firewall_allow(core, body, query):
 
 
 # ------------------------------------------------------------------------------- world
+WORLD_NAME_MAX = 40
+
+
+@r.post("/api/world/name")
+def world_name(core, body, query):
+    """Gives a world a nickname for the panel and the map. The world's folder and save are untouched."""
+    world = str(body.get("world") or "").strip()
+    if not world:
+        raise ApiError(400, "Which world?")
+    name = " ".join(str(body.get("name") or "").split())   # no newlines, tabs or runs of spaces
+    if len(name) > WORLD_NAME_MAX:
+        raise ApiError(400, f"Keep the name to {WORLD_NAME_MAX} characters or fewer.")
+    core.settings.set_world_name(world, "" if name == world else name)
+    core.hub.publish("settings", core.settings.public())
+    core.worldmap.refresh_worlds()
+    return {"world": world, "name": core.settings.get("world_names", {}).get(world, "")}
+
+
 @r.post("/api/world/time")
 def world_time(core, body, query):
     _need_running(core)

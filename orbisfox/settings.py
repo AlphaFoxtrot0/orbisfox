@@ -100,6 +100,7 @@ DEFAULTS = {
     },
     "plugin_port": 8766,       # where the OrbisFox companion plugin reports (localhost only)
     "player_names": {},        # uuid -> last known name (filled in as players are seen)
+    "world_names": {},         # world folder name -> nickname shown in the panel and on the map
 }
 
 
@@ -137,6 +138,16 @@ class Settings:
     def update(self, changes):
         with self._lock:
             _merge(self.data, changes)
+            self.save()
+
+    def set_world_name(self, world, name):
+        """Sets (or, with a blank name, clears) a world's nickname. update() merges, so it can't remove."""
+        with self._lock:
+            names = self.data.setdefault("world_names", {})
+            if name:
+                names[world] = name
+            else:
+                names.pop(world, None)
             self.save()
 
     def save(self):

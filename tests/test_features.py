@@ -346,3 +346,52 @@ class SelfUpdate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorldNicknames(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        from orbisfox.worldmap import WorldMap
+        self.published = []
+        self.core = types.SimpleNamespace(settings=Settings(os.path.join(self.tmp, "settings.json")),
+                                          data_dir=self.tmp,
+                                          hub=types.SimpleNamespace(publish=lambda *a: self.published.append(a)))
+        self.core.settings.update({"map": {"dir": os.path.join(self.tmp, "map")}})
+        self.core.worldmap = WorldMap(self.core)
+        os.makedirs(os.path.join(self.tmp, "map", "default"))
+        with open(os.path.join(self.tmp, "map", "default", "index.json"), "w") as f:
+            json.dump({"regions": [[0, 0, 1]]}, f)
+
+    def rename(self, world, name):
+        from orbisfox import routes
+        return routes.r.routes[("POST", "/api/world/name")](self.core, {"world": world, "name": name}, {})
+
+    def map_worlds(self):
+        with open(os.path.join(self.tmp, "map", "worlds.json")) as f:
+            return {w["name"]: w["label"] for w in json.load(f)["worlds"]}
+
+    def test_rename_saves_publishes_and_reaches_the_map(self):
+        self.assertEqual(self.rename("default", "  Fox   Den "), {"world": "default", "name": "Fox Den"})
+        self.assertEqual(self.core.settings.get("world_names"), {"default": "Fox Den"})
+        self.assertTrue(any(kind == "settings" for kind, *_ in self.published))
+        self.assertEqual(self.map_worlds(), {"default": "Fox Den"})
+        # It survives a restart of OrbisFox.
+        self.assertEqual(Settings(self.core.settings.path).get("world_names"), {"default": "Fox Den"})
+
+    def test_blank_or_original_name_clears_it(self):
+        self.rename("default", "Fox Den")
+        self.rename("default", "")
+        self.assertEqual(self.core.settings.get("world_names"), {})
+        self.assertEqual(self.map_worlds(), {"default": "default"})
+        self.rename("default", "Fox Den")
+        self.rename("default", "default")
+        self.assertEqual(self.core.settings.get("world_names"), {})
+
+    def test_rejects_missing_world_and_long_names(self):
+        from orbisfox.httpd import ApiError
+        with self.assertRaises(ApiError):
+            self.rename("", "Fox Den")
+        with self.assertRaises(ApiError):
+            self.rename("default", "x" * 41)
+        self.assertEqual(self.core.settings.get("world_names"), {})

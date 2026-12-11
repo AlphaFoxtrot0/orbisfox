@@ -85,5 +85,8 @@ export function connect() {
 let reauth = null;
 export function setReauth(fn) { reauth = fn; }
 
+// A world's nickname (World panel > Worlds > rename), or its folder name when it has none.
+export const worldLabel = (name) => (name && ((S.settings || {}).world_names || {})[name]) || name;
+
 export const isRunning = () => S.server.state === "running";
 export const isAlive = () => ["starting", "running", "stopping"].includes(S.server.state);

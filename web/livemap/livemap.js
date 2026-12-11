@@ -17,6 +17,7 @@
   var ctx = canvas.getContext("2d");
   var cam = { x: 0, z: 0, scale: 0.25 };      // scale = screen pixels per block
   var world = params.get("world") || "";
+  var labels = {};                            // world folder name -> nickname (from worlds.json)
   var index = null;                           // <world>/index.json
   var players = [];
   var loaded = null;                          // [[cx, cz], ...] for the overlay
@@ -52,7 +53,7 @@
       }
       sel.hidden = ws.length < 2;
       sel.innerHTML = "";
-      ws.forEach(function (w) { var o = document.createElement("option"); o.value = w.name; o.textContent = w.name; o.selected = w.name === world; sel.appendChild(o); });
+      ws.forEach(function (w) { var o = document.createElement("option"); o.value = w.name; o.textContent = w.label || w.name; labels[w.name] = w.label || w.name; o.selected = w.name === world; sel.appendChild(o); });
     }).catch(function () { showEmpty(true); });
   }
 
@@ -63,7 +64,7 @@
       var n = (d.regions || []).length;
       var blocks = (d.region_chunks || 16) * (d.chunk_blocks || 32);
       var km2 = (n * blocks * blocks) / 1e6;
-      document.getElementById("t-name").textContent = world === "default" ? "World map" : world;
+      document.getElementById("t-name").textContent = labels[world] && labels[world] !== world ? labels[world] : world === "default" ? "World map" : world;
       document.getElementById("t-sub").textContent = "Explored about " + (km2 >= 1 ? km2.toFixed(1) + " km²" : Math.round(km2 * 1e6).toLocaleString() + " blocks²") +
         (d.updated ? "  ·  updated " + ago(d.updated) : "");
       if (!fitted) { fitted = true; applyStart() || fit(); }

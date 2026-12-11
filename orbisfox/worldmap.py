@@ -75,6 +75,7 @@ class WorldMap:
     def worlds(self):
         out = []
         d = self.dir
+        labels = self.core.settings.get("world_names") or {}
         try:
             for name in sorted(os.listdir(d)):
                 idx = os.path.join(d, name, "index.json")
@@ -82,8 +83,8 @@ class WorldMap:
                     try:
                         with open(idx, encoding="utf-8") as f:
                             data = json.load(f)
-                        out.append({"name": name, "regions": len(data.get("regions") or []),
-                                    "updated": data.get("updated")})
+                        out.append({"name": name, "label": labels.get(name) or name,
+                                    "regions": len(data.get("regions") or []), "updated": data.get("updated")})
                     except (OSError, ValueError):
                         continue
         except OSError:
@@ -97,15 +98,22 @@ class WorldMap:
             json.dump(data, f, separators=(",", ":"))
         os.replace(tmp, path)
 
+    def refresh_worlds(self):
+        """Rewrites worlds.json when the list (or a nickname) changed."""
+        worlds = self.worlds()
+        if worlds != self._last_worlds:
+            self._last_worlds = worlds
+            try:
+                self._write("worlds.json", {"worlds": worlds, "app": "OrbisFox", "version": __version__})
+            except OSError:
+                pass
+
     def tick(self):
         """Every 10 s: keep worlds.json, players.json and status.json current (only when changed)."""
         if not self._started:
             self._started = True
             self.publish_viewer()
-        worlds = self.worlds()
-        if worlds != self._last_worlds:
-            self._last_worlds = worlds
-            self._write("worlds.json", {"worlds": worlds, "app": "OrbisFox", "version": __version__})
+        self.refresh_worlds()
         mp = self.core.settings.get("map", {})
         players = []
         if mp.get("show_players", True):
