@@ -250,6 +250,67 @@ class VetoedActionsStayCancelled(unittest.TestCase):
         self.assertNotIn("try again", said[-1])
 
 
+class PanelCountdownVeto(unittest.TestCase):
+    """A restart started from the panel with a warning ("Restart in 1 minute") can be vetoed in game,
+    and the veto really stops the countdown: the server is not restarted."""
+
+    def make(self):
+        from orbisfox.server import Supervisor
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        stops, ops_msgs, chat = [], [], []
+
+        class FakeServer(Supervisor):
+            running = True
+            alive = True
+
+            def stop(self, reason="manual", restart=False):
+                self.cancel_pending(quiet=True)
+                stops.append((reason, restart))
+
+            def warn_players(self, text, notice=True, level="warning"):
+                chat.append(text)
+
+        core = types.SimpleNamespace(
+            settings=Settings(os.path.join(tmp, "s.json")), players=types.SimpleNamespace(online={"u": {}}),
+            bridge=types.SimpleNamespace(notify_ops=lambda t: ops_msgs.append(t) or 1, connected=True),
+            publish_server=lambda: None, log_app=lambda *a, **k: None, toast=lambda *a, **k: None,
+            is_op=lambda n: n.lower() == "feran_fox", orphan=False)
+        core.on_vetoed = lambda k, l: None
+        core.vetoes = Vetoes(core)
+        core.server = FakeServer(core)
+        return core, stops, ops_msgs, chat
+
+    def test_veto_cancels_a_panel_restart(self):
+        from orbisfox import routes
+        core, stops, ops_msgs, chat = self.make()
+        routes.server_restart(core, {"warn_seconds": 2}, {})
+        self.assertEqual(core.server.pending["kind"], "panel")
+        self.assertTrue(core.server.pending["vetoable"])
+        self.assertIn("/veto", ops_msgs[0])
+        self.assertTrue(core.vetoes.check_line("Feran_Fox executed command: veto"))
+        self.assertIsNone(core.server.pending)
+        time.sleep(2.5)                               # past the time the restart would have happened
+        self.assertEqual(stops, [])
+        self.assertIn("Feran_Fox cancelled the restart.", chat[-1])
+        # no cool-down: the owner can start it again straight away
+        self.assertEqual(core.vetoes.blocked("panel"), 0)
+        self.assertTrue(core.server.schedule("restart", 60, "restarted from the panel", kind="panel"))
+        core.server.cancel_pending(quiet=True)
+
+    def test_veto_with_nothing_pending_says_so(self):
+        core, stops, ops_msgs, chat = self.make()
+        self.assertFalse(core.vetoes.on_veto("Feran_Fox"))
+        self.assertIn("nothing to cancel", ops_msgs[-1])
+
+    def test_panel_restart_without_veto_still_happens(self):
+        from orbisfox import routes
+        core, stops, _, _ = self.make()
+        routes.server_restart(core, {"warn_seconds": 1}, {})
+        time.sleep(1.8)
+        self.assertEqual(stops, [("restarted from the panel", True)])
+
+
 class FolderBrowser(unittest.TestCase):
     def test_lists_folders_and_spots_servers(self):
         tmp = tempfile.mkdtemp()

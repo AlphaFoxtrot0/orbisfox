@@ -358,8 +358,9 @@ class Supervisor:
     def schedule(self, action, seconds, reason, message=None, kind=None):
         """Stop or restart after warning the players. seconds=0 acts now.
 
-        `kind` marks an automated action ("daily", "watchdog", "update"): operators in game can veto
-        it, and after a veto that kind is refused until its cool-down ends. Returns False when refused.
+        `kind` marks a countdown operators in game can veto: an automated action ("daily", "watchdog",
+        "update"), refused after a veto until its cool-down ends, or "panel" for one a person started
+        from the panel. Returns False when refused.
         Nobody online means no warnings and no veto window: it acts at once."""
         if action not in ("stop", "restart"):
             raise ValueError("Unknown action.")
@@ -375,7 +376,8 @@ class Supervisor:
         self.pending = {"action": action, "at": at, "reason": reason, "kind": kind,
                         "vetoable": bool(kind and self.core.vetoes.enabled)}
         if kind:
-            self.core.vetoes.begin(kind, seconds, cancel=lambda: self.cancel_pending(quiet=True), reason=reason)
+            self.core.vetoes.begin(kind, seconds, cancel=lambda: self.cancel_pending(quiet=True), reason=reason,
+                                   label=("restart" if action == "restart" else "shutdown") if kind == "panel" else None)
         self.core.publish_server()
         verb = "restarting" if action == "restart" else "shutting down"
         tmpl = message or ("Server " + verb + " in {time}.")

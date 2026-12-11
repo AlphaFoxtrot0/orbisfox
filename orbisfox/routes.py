@@ -35,7 +35,7 @@ def server_start(core, body, query):
 
 @r.post("/api/server/stop")
 def server_stop(core, body, query):
-    core.server.schedule("stop", int(body.get("warn_seconds") or 0), "stopped from the panel")
+    core.server.schedule("stop", int(body.get("warn_seconds") or 0), "stopped from the panel", kind="panel")
 
 
 @r.post("/api/server/restart")
@@ -43,7 +43,7 @@ def server_restart(core, body, query):
     if not core.server.alive:
         core.server.start("restart from the panel")
         return
-    core.server.schedule("restart", int(body.get("warn_seconds") or 0), "restarted from the panel")
+    core.server.schedule("restart", int(body.get("warn_seconds") or 0), "restarted from the panel", kind="panel")
 
 
 @r.post("/api/server/cancel")
