@@ -20,7 +20,7 @@ import java.util.logging.Logger;
  */
 public class OrbisFoxBridge extends JavaPlugin {
 
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.1.1";
     static final Logger LOG = Logger.getLogger("OrbisFoxBridge");
 
     private final Tracker tracker = new Tracker();
