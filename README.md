@@ -35,7 +35,8 @@ app window) and on Linux (open it in a browser).
   restarts, watchdog recovery restarts, automatic updates): operators online get a private message and
   type **`/veto`** to cancel. A cancelled scheduled restart is skipped until its next time, a cancelled
   update waits until nobody is online, and a cancelled recovery restart only tries again after 5 minutes
-  (adjustable) if the server is still struggling
+  (adjustable) if the server is still struggling. A restart or stop you start from the panel with a
+  warning can be vetoed too (no cool-down: start it again if you meant it)
 - Signs the server in to Hytale: shows the device code to enter when the server asks
 - **Drop in an existing server:** OrbisFox reads its `start.bat`/`start.sh` (or any script that runs
   `HytaleServer.jar`), `jvm.options` and `config.json`, and starts it the same way: Java, memory, JVM flags,

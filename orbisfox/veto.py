@@ -1,18 +1,22 @@
-"""Lets in-game operators cancel anything OrbisFox does on its own that would take the server down
-(scheduled restarts, watchdog recovery restarts, automatic updates).
+"""Lets in-game operators cancel a countdown that would take the server down: anything OrbisFox does
+on its own (scheduled restarts, watchdog recovery restarts, automatic updates) and a restart or stop
+started from the panel with a warning.
 
 While such an action counts down with players online, operators are told (privately, through the
 OrbisFox Bridge plugin) that they can type /veto to cancel it. A vetoed scheduled restart is skipped
 (the next one is at its usual time); a vetoed update waits until nobody is online. Only a recovery
 restart tries again, after a cool-down (5 minutes by default), and only if the server is still
-struggling. The cool-down also stops any action of the same kind from starting meanwhile. Actions you start yourself
-from the panel are never vetoable, and nothing is announced when nobody is online.
+struggling. The cool-down also stops any action of the same kind from starting meanwhile. A vetoed
+panel countdown has no cool-down: whoever started it can simply start it again. Nothing is announced
+when nobody is online.
 """
 import re
 import threading
 import time
 
 LABELS = {"daily": "scheduled restart", "watchdog": "recovery restart", "update": "update install"}
+# Countdowns started by a person (the panel's "Restart in 1 minute"), not by OrbisFox on its own.
+MANUAL = ("panel",)
 # "<name> executed command: veto" is printed by the server (INFO) when an operator runs the command.
 EXEC_RE = re.compile(r"^(?:\[[^\]]*\]\s*)*(\S+) executed command: /?(?:veto|orbisfox veto)\b", re.I)
 
@@ -38,19 +42,20 @@ class Vetoes:
         until = self.cooldowns.get(kind, 0)
         return max(0, until - time.time())
 
-    def begin(self, kind, seconds, cancel, reason=None):
-        """An automated action of `kind` starts counting down. Returns an Event set on veto."""
+    def begin(self, kind, seconds, cancel, reason=None, label=None):
+        """An action of `kind` starts counting down. Returns an Event set on veto."""
         ev = threading.Event()
         if not self.enabled or not self.core.players.online:
             return ev
-        label = LABELS.get(kind, kind)
+        label = label or LABELS.get(kind, kind)
         with self._lock:
             self.active = {"kind": kind, "label": label, "at": time.time() + seconds, "cancel": cancel, "event": ev,
                            "reason": reason}
         mins = seconds / 60
         when = f"{int(round(mins))} minute{'s' if round(mins) != 1 else ''}" if seconds >= 90 else f"{int(seconds)} seconds"
         cmd = self.core.settings.get("veto", {}).get("command", "veto")
-        self.core.bridge.notify_ops(f"[OrbisFox] Automatic {label} in {when}. Operators: type /{cmd} to cancel it.")
+        what = f"Server {label}" if kind in MANUAL else f"Automatic {label}"
+        self.core.bridge.notify_ops(f"[OrbisFox] {what} in {when}. Operators: type /{cmd} to cancel it.")
         self.core.publish_server()
         return ev
 
@@ -82,8 +87,9 @@ class Vetoes:
         if not act:
             self.core.bridge.notify_ops(f"[OrbisFox] {player}: there is nothing to cancel right now.")
             return False
-        cd = self.cooldown_s()
-        self.cooldowns[act["kind"]] = time.time() + cd
+        cd = 0 if act["kind"] in MANUAL else self.cooldown_s()
+        if cd:
+            self.cooldowns[act["kind"]] = time.time() + cd
         act["event"].set()
         try:
             act["cancel"]()
@@ -94,7 +100,8 @@ class Vetoes:
                  "update": " It will be installed once nobody is online.",
                  "watchdog": (f" OrbisFox tries again in {mins:g} minute{'s' if mins != 1 else ''} if the server "
                               "is still struggling.") if cd else ""}.get(act["kind"], "")
-        msg = f"{player} cancelled the automatic {act['label']}.{again}"
+        what = act["label"] if act["kind"] in MANUAL else f"automatic {act['label']}"
+        msg = f"{player} cancelled the {what}.{again}"
         self.history = (self.history + [{"t": time.time(), "player": player, "kind": act["kind"]}])[-20:]
         self.core.on_vetoed(act["kind"], act.get("reason") or act["label"])
         self.core.log_app(msg, level="warn")

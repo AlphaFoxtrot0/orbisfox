@@ -201,7 +201,8 @@ export function renderNotices() {
     const vt = sv.vetoes || {};
     if (sv.pending && sv.pending.kind) {
       const left = Math.max(0, Math.round(sv.pending.at - Date.now() / 1000));
-      const what = { daily: "Scheduled restart", watchdog: "Recovery restart", update: "Update install" }[sv.pending.kind] || "Automatic restart";
+      const what = { daily: "Scheduled restart", watchdog: "Recovery restart", update: "Update install",
+        panel: sv.pending.action === "stop" ? "Shutdown" : "Restart" }[sv.pending.kind] || "Automatic restart";
       out.push(notice("warn", "clock", `${what} in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`,
         sv.pending.vetoable ? (vt.bridge ? "Operators online were told they can type /veto in game to cancel it." : "Operators could cancel it with /veto, but that needs the OrbisFox Bridge plugin.") : "",
         [h("button", { class: "btn sm", onclick: () => act("server/cancel", {}) }, "Cancel it")]));
