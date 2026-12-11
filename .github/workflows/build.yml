@@ -37,9 +37,22 @@ jobs:
         with:
           name: OrbisFoxBridge
           path: plugin/dist/OrbisFoxBridge.jar
+      # The self-updater ships the repository as-is (the v<VERSION> tag, else main), including
+      # plugin/dist/OrbisFoxBridge.jar, so the committed jar must match the plugin's sources.
+      # Pushes made with GITHUB_TOKEN don't start another workflow run, so this can't loop.
+      - name: Commit the rebuilt jar to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if git diff --quiet -- plugin/dist/OrbisFoxBridge.jar; then echo "Bundled jar is up to date."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add plugin/dist/OrbisFoxBridge.jar
+          git commit -m "Rebuild bundled OrbisFox Bridge jar"
+          git push origin HEAD:main
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: OrbisFox ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: plugin/dist/OrbisFoxBridge.jar

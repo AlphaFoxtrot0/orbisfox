@@ -34,4 +34,7 @@ dependencies {
 jar {
     archiveFileName = 'OrbisFoxBridge.jar'
     destinationDirectory = file('dist')
+    // Same sources -> same bytes, so CI only commits plugin/dist/OrbisFoxBridge.jar when the plugin changed.
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }
