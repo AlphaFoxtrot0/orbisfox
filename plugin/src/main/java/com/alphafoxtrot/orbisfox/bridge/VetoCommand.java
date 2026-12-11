@@ -26,7 +26,9 @@ final class VetoCommand extends AbstractCommand {
     protected CompletableFuture<Void> execute(CommandContext ctx) {
         CommandSender sender = ctx.sender();
         tracker.onVeto(sender.getUuid(), sender.getUsername());
-        ctx.sendMessage(Message.raw("[OrbisFox] Cancel request sent.").color("#4DC4D8"));
+        // Only OrbisFox knows whether anything is counting down, so don't claim success here: its
+        // answer follows in a moment ("<name> cancelled the restart." or "nothing to cancel").
+        ctx.sendMessage(Message.raw("[OrbisFox] Checking for a countdown to cancel...").color("#9AA4AE"));
         return CompletableFuture.completedFuture(null);
     }
 }
