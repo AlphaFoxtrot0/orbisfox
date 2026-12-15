@@ -51,6 +51,15 @@ def server_cancel(core, body, query):
     core.server.cancel_pending()
 
 
+@r.post("/api/server/test-sound")
+def server_test_sound(core, body, query):
+    if not core.server.running or not core.bridge.connected:
+        raise ApiError(409, "The server must be running with the OrbisFox Bridge plugin connected.")
+    if not core.players.online:
+        raise ApiError(409, "Nobody is online to hear it.")
+    core.server.warning_sound(force=True)
+
+
 @r.post("/api/server/kill")
 def server_kill(core, body, query):
     core.server.kill()
@@ -573,7 +582,7 @@ def fs_find(core, body, query):
 SETTINGS_KEYS = {"server_dir", "java", "bind", "ram_min_gb", "ram_max_gb", "aot_cache", "gc_log", "exit_on_oom",
                  "jvm_args", "server_args", "auto_start", "auto_restart", "stop_timeout_s", "backups", "restarts",
                  "watchdog", "updates", "panel", "plugin_port", "start_with_windows", "track_gpu", "veto", "map", "window", "app_updates",
-                 "assets"}
+                 "assets", "warn_sound"}
 
 
 @r.get("/api/settings")

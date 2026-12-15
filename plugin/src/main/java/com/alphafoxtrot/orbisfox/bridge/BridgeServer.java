@@ -1,8 +1,11 @@
 package com.alphafoxtrot.orbisfox.bridge;
 
+import com.hypixel.hytale.protocol.SoundCategory;
 import com.hypixel.hytale.server.core.Message;
+import com.hypixel.hytale.server.core.asset.type.soundevent.config.SoundEvent;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
+import com.hypixel.hytale.server.core.universe.world.SoundUtil;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -61,6 +64,8 @@ final class BridgeServer {
                 case "/chunks" -> json(ex, chunkList(q.get("world")));
                 case "/notify" -> json(ex, Map.of("sent", notifyOps(new String(ex.getRequestBody().readNBytes(64_000),
                         StandardCharsets.UTF_8))));
+                case "/sound" -> json(ex, Map.of("played", playSound(new String(ex.getRequestBody().readNBytes(4_000),
+                        StandardCharsets.UTF_8))));
                 default -> send(ex, 404, "text/plain", new byte[0]);
             }
         } catch (Throwable t) {
@@ -112,6 +117,29 @@ final class BridgeServer {
             }
         }
         return sent;
+    }
+
+    /** Body: {"sound":"SFX_...","volume":1.0}; plays that sound event to every online player as a
+     *  flat (non-positional) UI sound. Returns how many players it was sent to; 0 for an unknown sound. */
+    private static int playSound(String body) {
+        String id = Json.readString(body, "sound");
+        if (id == null || id.isBlank()) return 0;
+        int index = SoundEvent.getAssetMap().getIndex(id.trim());
+        if (index == Integer.MIN_VALUE || index == 0) return 0;
+        float volume = (float) Math.max(0.0, Math.min(2.0, Json.readNumber(body, "volume", 1.0)));
+        int played = 0;
+        Universe u = Universe.get();
+        if (u == null) return 0;
+        for (PlayerRef p : u.getPlayers()) {
+            try {
+                // Only sends a packet, so it is safe off the world thread.
+                SoundUtil.playSoundEvent2dToPlayer(p, index, SoundCategory.UI, volume, 1.0f);
+                played++;
+            } catch (Throwable ignored) {
+                // player leaving
+            }
+        }
+        return played;
     }
 
     private static World world(String name) {

@@ -49,6 +49,16 @@ class Bridge:
         except (OSError, ValueError, urllib.error.URLError):
             return 0
 
+    def play_sound(self, sound, volume=1.0):
+        """Plays a Hytale sound event to every online player, as a flat UI sound. Returns how many
+        players it was sent to (0 when the plugin is missing, too old, or the sound is unknown)."""
+        if not self.connected:
+            return 0
+        try:
+            return int(self._post("/sound", {"sound": sound, "volume": float(volume)}).get("played", 0))
+        except (OSError, ValueError, urllib.error.URLError):
+            return 0
+
     def _get(self, path, timeout=3, raw=False):
         req = urllib.request.Request(self.base + path, headers={"X-OrbisFox-Token": self.token})
         with urllib.request.urlopen(req, timeout=timeout) as r:

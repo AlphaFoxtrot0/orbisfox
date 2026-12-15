@@ -97,6 +97,23 @@ final class Json {
         return null;
     }
 
+    /** The number value of a top-level key in a small JSON object, or `fallback` if missing. */
+    static double readNumber(String json, String key, double fallback) {
+        int k = json.indexOf("\"" + key + "\"");
+        if (k < 0) return fallback;
+        int i = json.indexOf(':', k);
+        if (i < 0) return fallback;
+        int j = i + 1;
+        while (j < json.length() && Character.isWhitespace(json.charAt(j))) j++;
+        int start = j;
+        while (j < json.length() && "+-.0123456789eE".indexOf(json.charAt(j)) >= 0) j++;
+        try {
+            return Double.parseDouble(json.substring(start, j));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     private static void str(StringBuilder sb, String s) {
         sb.append('"');
         for (int i = 0; i < s.length(); i++) {
