@@ -275,5 +275,19 @@ class ModGuarding(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar")))
 
 
+class ToastRepeats(unittest.TestCase):
+    def test_the_same_notice_is_shown_once_then_only_logged(self):
+        from orbisfox.core import Core
+        core = types.SimpleNamespace(logs=[], sent=[], TOAST_REPEAT_S=600)
+        core.log_app = lambda msg, level="info": core.logs.append(msg)
+        core.hub = types.SimpleNamespace(publish=lambda k, d: core.sent.append(d["title"]))
+        for _ in range(9):
+            Core.toast(core, "Server is struggling", "A world thread stopped accepting work", "bad", 0)
+        Core.toast(core, "Backup done", "", "info")
+        self.assertEqual(core.sent, ["Server is struggling", "Backup done"])
+        self.assertEqual(len(core.logs), 10)
+        self.assertTrue(core.logs[1].endswith("(repeat, not shown)"))
+
+
 if __name__ == "__main__":
     unittest.main()

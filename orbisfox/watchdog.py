@@ -268,8 +268,11 @@ class Watchdog:
         if wd.get("action", "restart") != "restart" or len(self._restarts) >= 3:
             if len(self._restarts) >= 3:
                 why += " (3 automatic restarts in the last hour: waiting for you)"
-            self.core.log_app(f"Server is struggling: {why}", level="warn")
-            self.core.toast("Server is struggling", why, "bad", 0)
+            last_why, last_t = getattr(self, "_struggle_noted", (None, 0))
+            if why != last_why or now - last_t >= 900:
+                self._struggle_noted = (why, now)
+                self.core.log_app(f"Server is struggling: {why}", level="warn")
+                self.core.toast("Server is struggling", why, "bad", 0)
             self._critical_since = now   # remind again after another window
             return
         left = self.core.vetoes.blocked("watchdog")
