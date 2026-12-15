@@ -202,7 +202,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._authed(query):
                 raise ApiError(401, "Sign in required.")
             if path == "/api/events":
-                return self._events()
+                return self._events(query)
             fn = self.panel.router.routes.get((method, path))
             if not fn:
                 raise ApiError(404, "No such endpoint.")
@@ -254,16 +254,19 @@ class _Handler(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
 
-    def _events(self):
+    def _events(self, query=None):
         core = self.panel.core
+        window = ((query or {}).get("window") or [""])[0][:64] or None
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
-        q = core.hub.subscribe()
+        q = core.hub.subscribe(window)
         try:
-            snap = json.dumps(core.snapshot(), default=str)
+            snap = core.snapshot()
+            snap["windows"] = core.hub.windows
+            snap = json.dumps(snap, default=str)
             self.wfile.write(f"event: snapshot\ndata: {snap}\n\n".encode())
             self.wfile.flush()
             while True:

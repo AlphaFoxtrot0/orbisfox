@@ -43,6 +43,9 @@ STALL_PATTERNS = [
 ]
 _DUR_RE = re.compile(r"(?:(\d+)\s*min\s*)?(?:(\d+)\s*sec\s*)?(\d+)\s*ms")
 WORLD_TAG_RE = re.compile(r"World\|([^\]|]+)")
+# "World thread is not accepting tasks: instance-forgotten-temple-goblins, null" names the world
+# itself, also when a mod (not the world) logs it.
+REJECTED_WORLD_RE = re.compile(r"not accepting tasks:\s*([^\s,]+)")
 
 
 def parse_line(raw):
@@ -105,7 +108,8 @@ def stall_signal(message, logger=""):
             m = _DUR_RE.search(message)
             if m and kind == "tick_overrun":
                 dur = int(m.group(1) or 0) * 60000 + int(m.group(2) or 0) * 1000 + int(m.group(3))
-            w = WORLD_TAG_RE.search(logger or "") or WORLD_TAG_RE.search(message)
+            w = (REJECTED_WORLD_RE.search(message) if kind == "world_rejecting" else None) \
+                or WORLD_TAG_RE.search(logger or "") or WORLD_TAG_RE.search(message)
             return kind, dur, (w.group(1).strip() if w else None)
     return None
 

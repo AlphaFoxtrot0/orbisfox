@@ -168,6 +168,126 @@ class WatchdogEscalation(unittest.TestCase):
         level, _, _ = wd.evaluate(now)
         self.assertEqual(level, "critical")
 
+    def test_empty_instance_never_counts_as_stuck(self):
+        wd, now = self.make(1500, [10] * 20)
+        worlds = [{"name": "default", "players": 2, "tps": 30, "target_tps": 30, "latency_ms": 0},
+                  {"name": "instance-Portals-Portals_Goblins-6b7d", "players": 0, "tps": 0, "target_tps": 30,
+                   "latency_ms": 400000}]
+        wd.core.bridge = types.SimpleNamespace(connected=True, last={"worlds": worlds})
+        for i in range(10):
+            wd.stalls.append((now - 30 + i, "world_rejecting", None, "instance-Portals-Portals_Goblins-6b7d"))
+        level, reasons, _ = wd.evaluate(now)
+        self.assertEqual(level, "ok", reasons)
+        # The same instance with a player inside that stops answering is a real problem.
+        worlds[1]["players"] = 1
+        level, _, _ = wd.evaluate(now)
+        self.assertEqual(level, "critical")
+
+    def test_mod_poking_a_closed_instance_is_ignored(self):
+        # Dec 14: BetterMap logged this every 30 s for two portal instances that had closed.
+        line = ("Error in POI privacy provider poller: java.lang.IllegalThreadStateException: "
+                "World thread is not accepting tasks: instance-forgotten-temple-goblins, null")
+        sig = hytale.stall_signal(line, "dev.ninesliced.managers.PoiPrivacyManager")
+        self.assertEqual(sig, ("world_rejecting", None, "instance-forgotten-temple-goblins"))
+        wd, now = self.make(1500, [10] * 20)
+        for i in range(6):
+            wd.stalls.append((now - 50 + i * 10,) + sig)
+        level, reasons, _ = wd.evaluate(now)
+        self.assertEqual(level, "ok", reasons)
+        # The main world refusing work is still critical.
+        wd.stalls.append((now - 5, "world_rejecting", None, "default"))
+        level, _, _ = wd.evaluate(now)
+        self.assertEqual(level, "critical")
+
+    def test_main_world_not_answering_is_critical(self):
+        wd, now = self.make(1500, [10] * 20)
+        wd.core.bridge = types.SimpleNamespace(connected=True, last={"worlds": [
+            {"name": "default", "players": 0, "tps": 30, "target_tps": 30, "latency_ms": 400000}]})
+        level, _, _ = wd.evaluate(now)
+        self.assertEqual(level, "critical")
+
+    def test_retry_after_counts_the_vetoed_attempt(self):
+        wd, now = self.make(1500, [10] * 20)
+        wd.core.vetoes = types.SimpleNamespace(blocked=lambda k: 300)
+        wd._restarts = [now - 60]
+        self.assertAlmostEqual(wd.retry_after_s(now), 840, delta=1)
+        wd._restarts = []
+        self.assertEqual(wd.retry_after_s(now), 300)
+
+
+class PanelWindows(unittest.TestCase):
+    def test_a_reconnecting_window_counts_once(self):
+        from orbisfox.events import Hub
+        hub = Hub()
+        a1 = hub.subscribe("win-a")
+        self.assertEqual(hub.windows, 1)
+        a2 = hub.subscribe("win-a")      # same window reconnected before its old stream was noticed gone
+        self.assertEqual(hub.windows, 1)
+        b = hub.subscribe("win-b")
+        self.assertEqual(hub.windows, 2)
+        self.assertIn("windows", [k for k, _ in list(a2.queue)])
+        for q in (a1, a2, b):
+            hub.unsubscribe(q)
+        self.assertEqual(hub.windows, 0)
+
+
+class ModGuarding(unittest.TestCase):
+    def setUp(self):
+        from orbisfox.modguard import ModGuard
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.sd = os.path.join(self.tmp, "Server")
+        self.mods = os.path.join(self.sd, "mods")
+        os.makedirs(os.path.join(self.mods, "BetterMap"))   # a mod's data folder: never copied
+        for n, body in (("BetterMap-1.3.11.jar", b"map"), ("GlymeraSigns-6.0.0.jar", b"signs")):
+            with open(os.path.join(self.mods, n), "wb") as f:
+                f.write(body)
+        self.core = fake_core(self.tmp, self.sd)
+        self.guard = ModGuard(self.core)
+
+    def test_vanished_jars_come_back_once(self):
+        self.assertEqual(self.guard.check("start"), [])
+        os.remove(os.path.join(self.mods, "BetterMap-1.3.11.jar"))
+        os.remove(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar"))
+        self.assertEqual(sorted(self.guard.check("start")), ["BetterMap-1.3.11.jar", "GlymeraSigns-6.0.0.jar"])
+        with open(os.path.join(self.mods, "BetterMap-1.3.11.jar"), "rb") as f:
+            self.assertEqual(f.read(), b"map")
+        self.assertTrue(any("MOD FILES WENT MISSING" in m for m in self.core.logs))
+        self.assertEqual(self.guard.check("stop"), [])          # nothing new missing
+        # Removed again after being put back: deliberate, so it stays gone.
+        os.remove(os.path.join(self.mods, "BetterMap-1.3.11.jar"))
+        self.assertEqual(self.guard.check("start"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "BetterMap-1.3.11.jar")))
+
+    def test_a_mod_updated_by_hand_is_not_doubled(self):
+        self.guard.check("start")
+        os.remove(os.path.join(self.mods, "BetterMap-1.3.11.jar"))
+        with open(os.path.join(self.mods, "BetterMap-1.3.12.jar"), "wb") as f:
+            f.write(b"newer map")
+        self.assertEqual(self.guard.check("start"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "BetterMap-1.3.11.jar")))
+
+    def test_switching_a_mod_off_is_not_removing_it(self):
+        self.guard.check("start")
+        os.replace(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar"),
+                   os.path.join(self.mods, "GlymeraSigns-6.0.0.jar.disabled"))
+        self.assertEqual(self.guard.check("start"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar")))
+
+
+class ToastRepeats(unittest.TestCase):
+    def test_the_same_notice_is_shown_once_then_only_logged(self):
+        from orbisfox.core import Core
+        core = types.SimpleNamespace(logs=[], sent=[], TOAST_REPEAT_S=600)
+        core.log_app = lambda msg, level="info": core.logs.append(msg)
+        core.hub = types.SimpleNamespace(publish=lambda k, d: core.sent.append(d["title"]))
+        for _ in range(9):
+            Core.toast(core, "Server is struggling", "A world thread stopped accepting work", "bad", 0)
+        Core.toast(core, "Backup done", "", "info")
+        self.assertEqual(core.sent, ["Server is struggling", "Backup done"])
+        self.assertEqual(len(core.logs), 10)
+        self.assertTrue(core.logs[1].endswith("(repeat, not shown)"))
+
 
 if __name__ == "__main__":
     unittest.main()

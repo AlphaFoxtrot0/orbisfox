@@ -14,6 +14,7 @@ from .backups import Backups
 from .bridge import Bridge
 from .events import Hub
 from .jvm import GcMonitor
+from .modguard import ModGuard
 from .players import Players
 from .server import Supervisor
 from .settings import APP_DIR, DATA_DIR, Settings
@@ -44,6 +45,7 @@ class Core:
         self.backups = Backups(self)
         self.updates = Updates(self)
         self.watchdog = wdmod.Watchdog(self)
+        self.modguard = ModGuard(self)
         self.vetoes = Vetoes(self)
         self.whitelist_live = None    # what the running server last said about its whitelist
         self.memories = Memories(self)
@@ -128,7 +130,24 @@ class Core:
     def echo_command(self, line, source):
         self._push(line, "cmd", source)
 
+    TOAST_REPEAT_S = 600
+
     def toast(self, title, body="", level="info", ms=6000):
+        """Shows a notice in every open panel. The same notice again within 10 minutes only goes to
+        orbisfox.log, so a problem that keeps recurring can't bury the panel in identical toasts."""
+        now = time.time()
+        recent = getattr(self, "_toasts_sent", None)
+        if recent is None:
+            recent = self._toasts_sent = {}
+        key = (title, body)
+        for k in [k for k, t in recent.items() if now - t >= self.TOAST_REPEAT_S]:
+            recent.pop(k, None)
+        # Every notice is also written to orbisfox.log: a panel shows at most three at a time.
+        self.log_app("Notice: " + (f"{title}: {body}" if body else title) + (" (repeat, not shown)" if key in recent else ""),
+                     level="warn" if level in ("bad", "warn") else "info")
+        if key in recent:
+            return
+        recent[key] = now
         self.hub.publish("toast", {"title": title, "body": body, "level": level, "ms": ms})
 
     def on_line(self, raw):

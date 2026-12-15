@@ -9,16 +9,33 @@ class Hub:
     def __init__(self):
         self._lock = threading.Lock()
         self._subs = set()
+        self._windows = {}   # queue -> the window id the page sent (one per open panel window)
 
-    def subscribe(self):
+    def subscribe(self, window=None):
         q = queue.Queue(maxsize=5000)
         with self._lock:
             self._subs.add(q)
+            self._windows[q] = window or f"q{id(q)}"
+        self._publish_windows()
         return q
 
     def unsubscribe(self, q):
         with self._lock:
+            known = q in self._subs
             self._subs.discard(q)
+            self._windows.pop(q, None)
+        if known:
+            self._publish_windows()
+
+    @property
+    def windows(self):
+        """How many different panel windows are connected. A window that reconnects sends the same
+        id, so its old, not yet noticed connection doesn't count twice."""
+        with self._lock:
+            return len(set(self._windows.values()))
+
+    def _publish_windows(self):
+        self.publish("windows", {"count": self.windows})
 
     def publish(self, kind, data):
         msg = (kind, json.dumps(data, separators=(",", ":"), default=str))

@@ -152,13 +152,31 @@ export async function act(path, body, okMessage) {
 }
 
 // --------------------------------------------------------------------------- toasts
+const MAX_TOASTS = 3;
+
 export function toast(title, body = "", level = "info", ms = 5000) {
   const box = $("#toasts");
+  if (!box) return;
+  // The same notice already showing: count it instead of stacking another copy.
+  for (const t of box.children) {
+    if (t.dataset.key === `${title}\n${body}`) {
+      const n = (+t.dataset.count || 1) + 1;
+      t.dataset.count = n;
+      t.querySelector(".t").textContent = `${title} (×${n})`;
+      return;
+    }
+  }
+  // At most three at a time. The rest aren't shown: OrbisFox writes every notice to orbisfox.log.
+  if (box.children.length >= MAX_TOASTS) {
+    console.info(`[OrbisFox notice] ${title}${body ? ": " + body : ""}`);
+    return;
+  }
   const ico = level === "bad" ? "alert" : level === "warn" ? "alert" : "info";
   const el = h("div", { class: `toast ${level}`, role: level === "bad" ? "alert" : "status" },
     icon(ico),
     h("div", { class: "grow" }, h("div", { class: "t" }, title), body ? h("div", { class: "b" }, body) : null),
     h("button", { class: "btn ghost icon xs", "aria-label": "Dismiss", onclick: () => el.remove() }, icon("x", "sm")));
+  el.dataset.key = `${title}\n${body}`;
   box.append(el);
   if (ms) setTimeout(() => el.remove(), ms);
 }
