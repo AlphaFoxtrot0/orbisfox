@@ -65,6 +65,12 @@ DEFAULTS = {
         "auto_install": "off",  # "off" | "empty" (when nobody is online) | "always" (warn, operators can veto)
         "manage_server_updates": True,   # switch off the server's own AutoApplyMode; OrbisFox does it
     },
+    # --- a sound with restart and shutdown warnings (played by the OrbisFox Bridge plugin) ----------
+    "warn_sound": {
+        "enabled": True,           # when a countdown starts, and again at 30 and 10 seconds
+        "sound": "SFX_Sleep_Notification",   # a Hytale sound event ID
+        "volume": 1.0,             # 0 to 2
+    },
     # --- in-game operators can cancel automated restarts and updates -------------------------------
     "veto": {
         "enabled": True,

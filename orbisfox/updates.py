@@ -20,6 +20,7 @@ import time
 import zipfile
 
 from . import hytale
+from .server import WARNING_SOUND_MARKS
 
 DOWNLOADER_ZIP = "https://downloader.hytale.com/hytale-downloader.zip"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -151,6 +152,8 @@ class Updates:
                     break
                 hint = self.core.vetoes.hint() if self._automated and m >= 30 else ""
                 sv.warn_players(f"The server will restart for an update in {when}.{hint}")
+                if m == marks[0] or m in WARNING_SOUND_MARKS:
+                    sv.warning_sound()
             while time.time() < end:
                 if vetoed.wait(0.5):
                     raise Vetoed()

@@ -18,6 +18,11 @@ UPDATE_EXIT_CODE = 8
 GC_LOG_REL = os.path.join("logs", "orbisfox-gc.log")
 
 
+# The countdown plays the warning sound with its first warning and again at these marks (seconds left).
+WARNING_SOUND_MARKS = (30, 10)
+DEFAULT_WARNING_SOUND = "SFX_Sleep_Notification"
+
+
 class Supervisor:
     def __init__(self, core):
         self.core = core
@@ -309,6 +314,25 @@ class Supervisor:
         except (RuntimeError, ValueError):
             pass
 
+    def warning_sound(self, force=False):
+        """Plays the warning sound to everyone online (through the Bridge plugin), unless it is
+        switched off in Settings. Runs in the background; never raises. force=True ignores the
+        on/off setting (the panel's Test button)."""
+        try:
+            ws = self.core.settings.get("warn_sound") or {}
+            if not force and not ws.get("enabled", True):
+                return
+            sound = str(ws.get("sound") or DEFAULT_WARNING_SOUND)
+            try:
+                volume = max(0.0, min(2.0, float(ws.get("volume", 1.0))))
+            except (TypeError, ValueError):
+                volume = 1.0
+            play = getattr(self.core.bridge, "play_sound", None)
+            if play:
+                threading.Thread(target=play, args=(sound, volume), daemon=True).start()
+        except Exception:  # noqa: BLE001 - a missing sound must never stop a countdown
+            pass
+
     def flush_world(self, timeout=20):
         """Asks the server to save every world and waits (briefly) for it to finish."""
         if not self.running:
@@ -404,6 +428,7 @@ class Supervisor:
         marks = [600, 300, 120, 60, 30, 10, 5, 4, 3, 2, 1]
         total = at - time.time()
         warned = set(m for m in marks if m > total + 1)
+        first = True
         while not cancel.is_set():
             left = at - time.time()
             if left <= 0:
@@ -419,6 +444,9 @@ class Supervisor:
                         msg = tmpl.replace("{time}", human)
                         hint = self.core.vetoes.hint() if kind and m >= 30 else ""
                         self.warn_players(msg + hint, notice=m >= 10)
+                        if first or m in WARNING_SOUND_MARKS:
+                            self.warning_sound()
+                        first = False
             cancel.wait(0.25)
         if kind:
             self.core.vetoes.end(kind)

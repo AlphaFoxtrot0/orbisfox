@@ -311,6 +311,73 @@ class PanelCountdownVeto(unittest.TestCase):
         self.assertEqual(stops, [("restarted from the panel", True)])
 
 
+class WarningSounds(unittest.TestCase):
+    """A restart or shutdown countdown plays the warning sound with its first warning and again at
+    30 and 10 seconds, unless it is switched off in Settings."""
+
+    def run_countdown(self, seconds, enabled=True):
+        from orbisfox import server as srv
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        clock = [1000.0]
+        played, chat = [], []
+
+        class FakeServer(srv.Supervisor):
+            running = True
+            alive = True
+
+            def stop(self, reason="manual", restart=False):
+                pass
+
+            def warn_players(self, text, notice=True, level="warning"):
+                chat.append((clock[0], text))
+
+        class Tick:                                   # a cancel event whose wait moves the fake clock
+            def is_set(self):
+                return False
+
+            def wait(self, t):
+                clock[0] += t
+
+        settings = Settings(os.path.join(tmp, "s.json"))
+        settings.update({"warn_sound": {"enabled": enabled, "sound": "SFX_Sleep_Notification", "volume": 1.0}})
+        core = types.SimpleNamespace(
+            settings=settings, players=types.SimpleNamespace(online={"u": {}}),
+            bridge=types.SimpleNamespace(connected=True, play_sound=lambda s, v: played.append((clock[0], s, v)) or 1),
+            publish_server=lambda: None, log_app=lambda *a, **k: None)
+        sv = FakeServer(core)
+        real_time, real_threading = srv.time, srv.threading
+        srv.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda t: None)
+        srv.threading = types.SimpleNamespace(
+            Thread=lambda target, args=(), **k: types.SimpleNamespace(start=lambda: target(*args)),
+            Event=real_threading.Event, Lock=real_threading.Lock, RLock=real_threading.RLock)
+        try:
+            sv._countdown("restart", clock[0] + seconds, "test", "Server restarting in {time}.", Tick())
+        finally:
+            srv.time, srv.threading = real_time, real_threading
+        start = 1000.0 + seconds
+        return [round(start - t) for t, _, _ in played], played, chat
+
+    def test_sound_at_start_30_and_10_seconds(self):
+        lefts, played, chat = self.run_countdown(60)
+        self.assertEqual(lefts, [60, 30, 10])
+        self.assertTrue(all(s == "SFX_Sleep_Notification" and v == 1.0 for _, s, v in played))
+        self.assertGreater(len(chat), 3)              # 5, 4, 3, 2, 1 still only chat
+
+    def test_long_countdown_starts_with_a_sound(self):
+        lefts, _, _ = self.run_countdown(600)
+        self.assertEqual(lefts, [600, 30, 10])
+
+    def test_short_countdown_sounds_once_per_mark(self):
+        lefts, _, _ = self.run_countdown(10)
+        self.assertEqual(lefts, [10])
+
+    def test_switched_off(self):
+        lefts, _, chat = self.run_countdown(60, enabled=False)
+        self.assertEqual(lefts, [])
+        self.assertTrue(chat)
+
+
 class FolderBrowser(unittest.TestCase):
     def test_lists_folders_and_spots_servers(self):
         tmp = tempfile.mkdtemp()
