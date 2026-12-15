@@ -231,5 +231,49 @@ class PanelWindows(unittest.TestCase):
         self.assertEqual(hub.windows, 0)
 
 
+class ModGuarding(unittest.TestCase):
+    def setUp(self):
+        from orbisfox.modguard import ModGuard
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.sd = os.path.join(self.tmp, "Server")
+        self.mods = os.path.join(self.sd, "mods")
+        os.makedirs(os.path.join(self.mods, "BetterMap"))   # a mod's data folder: never copied
+        for n, body in (("BetterMap-1.3.11.jar", b"map"), ("GlymeraSigns-6.0.0.jar", b"signs")):
+            with open(os.path.join(self.mods, n), "wb") as f:
+                f.write(body)
+        self.core = fake_core(self.tmp, self.sd)
+        self.guard = ModGuard(self.core)
+
+    def test_vanished_jars_come_back_once(self):
+        self.assertEqual(self.guard.check("start"), [])
+        os.remove(os.path.join(self.mods, "BetterMap-1.3.11.jar"))
+        os.remove(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar"))
+        self.assertEqual(sorted(self.guard.check("start")), ["BetterMap-1.3.11.jar", "GlymeraSigns-6.0.0.jar"])
+        with open(os.path.join(self.mods, "BetterMap-1.3.11.jar"), "rb") as f:
+            self.assertEqual(f.read(), b"map")
+        self.assertTrue(any("MOD FILES WENT MISSING" in m for m in self.core.logs))
+        self.assertEqual(self.guard.check("stop"), [])          # nothing new missing
+        # Removed again after being put back: deliberate, so it stays gone.
+        os.remove(os.path.join(self.mods, "BetterMap-1.3.11.jar"))
+        self.assertEqual(self.guard.check("start"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "BetterMap-1.3.11.jar")))
+
+    def test_a_mod_updated_by_hand_is_not_doubled(self):
+        self.guard.check("start")
+        os.remove(os.path.join(self.mods, "BetterMap-1.3.11.jar"))
+        with open(os.path.join(self.mods, "BetterMap-1.3.12.jar"), "wb") as f:
+            f.write(b"newer map")
+        self.assertEqual(self.guard.check("start"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "BetterMap-1.3.11.jar")))
+
+    def test_switching_a_mod_off_is_not_removing_it(self):
+        self.guard.check("start")
+        os.replace(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar"),
+                   os.path.join(self.mods, "GlymeraSigns-6.0.0.jar.disabled"))
+        self.assertEqual(self.guard.check("start"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "GlymeraSigns-6.0.0.jar")))
+
+
 if __name__ == "__main__":
     unittest.main()

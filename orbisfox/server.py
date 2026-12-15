@@ -134,6 +134,8 @@ class Supervisor:
             sd = lay["server_dir"]
             self._apply_pending_config(sd)
             self._apply_world_names(sd)
+            if getattr(self.core, "modguard", None):
+                self.core.modguard.check("before the server started")
             env = dict(os.environ)
             env["ORBISFOX_BRIDGE_PORT"] = str(self.core.settings["plugin_port"])
             env["ORBISFOX_BRIDGE_TOKEN"] = self.core.bridge.token
@@ -195,6 +197,8 @@ class Supervisor:
             self.core.gc.stop()
             self.core.clear_pidfile()
             self.core.on_server_exit(code)
+            if getattr(self.core, "modguard", None):
+                self.core.modguard.check("after the server stopped")
             if code == UPDATE_EXIT_CODE:
                 self.core.log_app("The server stopped to install an update (exit code 8).")
                 self._set("stopped")

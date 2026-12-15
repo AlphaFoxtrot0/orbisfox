@@ -14,6 +14,7 @@ from .backups import Backups
 from .bridge import Bridge
 from .events import Hub
 from .jvm import GcMonitor
+from .modguard import ModGuard
 from .players import Players
 from .server import Supervisor
 from .settings import APP_DIR, DATA_DIR, Settings
@@ -44,6 +45,7 @@ class Core:
         self.backups = Backups(self)
         self.updates = Updates(self)
         self.watchdog = wdmod.Watchdog(self)
+        self.modguard = ModGuard(self)
         self.vetoes = Vetoes(self)
         self.whitelist_live = None    # what the running server last said about its whitelist
         self.memories = Memories(self)
