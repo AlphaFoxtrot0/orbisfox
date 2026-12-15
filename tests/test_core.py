@@ -183,6 +183,22 @@ class WatchdogEscalation(unittest.TestCase):
         level, _, _ = wd.evaluate(now)
         self.assertEqual(level, "critical")
 
+    def test_mod_poking_a_closed_instance_is_ignored(self):
+        # Dec 14: BetterMap logged this every 30 s for two portal instances that had closed.
+        line = ("Error in POI privacy provider poller: java.lang.IllegalThreadStateException: "
+                "World thread is not accepting tasks: instance-forgotten-temple-goblins, null")
+        sig = hytale.stall_signal(line, "dev.ninesliced.managers.PoiPrivacyManager")
+        self.assertEqual(sig, ("world_rejecting", None, "instance-forgotten-temple-goblins"))
+        wd, now = self.make(1500, [10] * 20)
+        for i in range(6):
+            wd.stalls.append((now - 50 + i * 10,) + sig)
+        level, reasons, _ = wd.evaluate(now)
+        self.assertEqual(level, "ok", reasons)
+        # The main world refusing work is still critical.
+        wd.stalls.append((now - 5, "world_rejecting", None, "default"))
+        level, _, _ = wd.evaluate(now)
+        self.assertEqual(level, "critical")
+
     def test_main_world_not_answering_is_critical(self):
         wd, now = self.make(1500, [10] * 20)
         wd.core.bridge = types.SimpleNamespace(connected=True, last={"worlds": [

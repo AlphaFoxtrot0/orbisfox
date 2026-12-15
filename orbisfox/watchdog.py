@@ -105,9 +105,12 @@ class Watchdog:
         # recovered is not restarted because of what it printed earlier.
         # An instance that is closing (or empty) stops taking work and goes quiet. That is how it
         # shuts down, not a stuck server, so it never counts unless a player is still inside.
-        busy = self._worlds_with_players()
+        # Mods can also keep poking a world that already closed (BetterMap's map poller does, every
+        # 30 s, for each portal instance it saw); that world is gone, not stuck.
+        busy, live = self._worlds_with_players(), self._live_worlds()
         recent = [s for s in self.stalls if now - s[0] <= 120
-                  and not (is_instance(s[3]) and s[3] not in busy)]
+                  and not (is_instance(s[3]) and s[3] not in busy)
+                  and not (s[1] == "world_rejecting" and s[3] and live is not None and s[3] not in live)]
         last_min = [s for s in recent if now - s[0] <= 60]
         long_min = [s for s in last_min if s[1] == "tick_overrun" and (s[2] or 0) >= 1000]
         long_ticks = [s for s in recent if s[1] == "tick_overrun" and (s[2] or 0) >= 1000]
@@ -145,6 +148,13 @@ class Watchdog:
         if not (br and br.connected and br.last):
             return set()
         return {w.get("name") for w in br.last.get("worlds") or [] if (w.get("players") or 0) > 0}
+
+    def _live_worlds(self):
+        """Names of the worlds the server has open (from the Bridge plugin), or None if unknown."""
+        br = getattr(self.core, "bridge", None)
+        if not (br and br.connected and br.last):
+            return None
+        return {w.get("name") for w in br.last.get("worlds") or []}
 
     def retry_after_s(self, now=None):
         """Seconds until the next recovery restart attempt may start."""
