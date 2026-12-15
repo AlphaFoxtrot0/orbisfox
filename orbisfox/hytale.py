@@ -251,7 +251,10 @@ def jar_version(jar):
     """The server version written in HytaleServer.jar's manifest."""
     if not jar or not os.path.isfile(jar):
         return None
-    key = (jar, os.path.getmtime(jar))
+    # Size and mtime_ns together: a replaced jar can keep its old mtime (shutil.copy2, or a
+    # build with fixed timestamps), and a stale cached version hides a manual update.
+    st = os.stat(jar)
+    key = (jar, st.st_mtime_ns, st.st_size)
     if key in _version_cache:
         return _version_cache[key]
     ver = None

@@ -323,6 +323,7 @@ class Core:
             try:
                 self._daily_restarts()
                 self._periodic_backup()
+                self.updates.notice_manual_install()
                 self._periodic_update_check()
                 self._periodic_app_update()
             except Exception as e:  # noqa: BLE001

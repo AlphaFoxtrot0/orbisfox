@@ -41,6 +41,7 @@ class Updates:
         self.message = None
         self._lock = threading.Lock()
         self._warn_on, self._automated = True, False
+        self._shown_installed = None   # the installed version the panel was last told about
 
     # ---------------------------------------------------------------------------- versions
     def installed_version(self):
@@ -63,10 +64,21 @@ class Updates:
             return None
         return hytale.is_newer(self.latest.get("version"), self.installed_version())
 
+    def notice_manual_install(self):
+        """Called every few seconds. If the server jar changed outside OrbisFox (an update typed
+        into the server console, or installed by hand), push the new version to the panel so it
+        doesn't keep offering an update that is already in."""
+        if self.busy or self._shown_installed is None:
+            return
+        if self.installed_version() != self._shown_installed:
+            self.core.publish_updates()
+
     def info(self):
         lay = hytale.locate(self.core.settings["server_dir"])
-        return {"installed": self.installed_version(), "latest": self.latest, "checked_at": self.checked_at,
-                "error": self.check_error, "available": self.available(), "busy": self.busy,
+        installed = self._shown_installed = self.installed_version()
+        return {"installed": installed, "latest": self.latest, "checked_at": self.checked_at,
+                "error": self.check_error, "busy": self.busy,
+                "available": hytale.is_newer((self.latest or {}).get("version"), installed),
                 "steps": self.steps, "auth": self.auth, "message": self.message,
                 "patchline": self.core.settings["updates"].get("patchline", "release"),
                 "builtin_ok": bool(lay["game_dir"]), "downloader": self.downloader_path(),
@@ -164,6 +176,10 @@ class Updates:
             sv = self.core.server
             if method == "auto":
                 method = "builtin" if (sv.running and gd) else "downloader"
+            self._steps(["check"] + (["fetch", "warn", "backup", "apply", "start"] if method == "builtin" else
+                                     ["fetch", "warn", "stop", "backup", "apply", "start"]))
+            if not self._recheck():
+                return
             if method == "builtin":
                 self._install_builtin()
             else:
@@ -186,6 +202,33 @@ class Updates:
             self._lock.release()
             self.core.publish_updates()
 
+    def _recheck(self):
+        """The 'Check version' step. The panel's numbers can be stale (the server may have been
+        updated by hand from its console or the official scripts since the last check), so read the
+        installed jar again and ask Hytale for the newest version before downloading anything.
+        Returns False when there is nothing to install."""
+        self._step("check", "active")
+        line = self.core.settings["updates"].get("patchline", "release")
+        try:
+            self.latest = hytale.latest_version(line)
+            self.check_error = None
+            self.checked_at = time.time()
+        except Exception as e:  # noqa: BLE001
+            if not self.latest:
+                raise RuntimeError(f"Could not reach Hytale's update server: {e}") from e
+            # Offline: the last known newest version is still the best answer.
+        installed, latest = self.installed_version(), (self.latest or {}).get("version")
+        if hytale.is_newer(latest, installed) is False:
+            self._step("check", "done", f"Check version (already on {installed})")
+            for s in self.steps:
+                if s["state"] == "pending":
+                    s["state"] = "skip"
+            self.message = f"Already up to date ({installed}). Nothing to install."
+            self.core.log_app(f"Update skipped: the server is already on {installed}.")
+            return False
+        self._step("check", "done", f"Check version ({installed} → {latest})" if installed and latest else None)
+        return True
+
     def _backup(self):
         if self.core.settings["backups"].get("before_update", True):
             self._step("backup", "active")
@@ -198,7 +241,6 @@ class Updates:
         sv = self.core.server
         if not sv.running:
             raise RuntimeError("The built-in updater needs the server running.")
-        self._steps(["fetch", "warn", "backup", "apply", "start"])
         self._step("fetch", "active", "Server downloads the update")
         mark = time.time()
         was_staged = self.staged_dir() is not None
@@ -270,6 +312,7 @@ class Updates:
                 shutil.copy2(os.path.join(st, n), os.path.join(gd, n))
         shutil.rmtree(st, ignore_errors=True)
         self.core.log_app(f"Update installed: now {self.installed_version()}.")
+        self.core.publish_updates()
         return True
 
     # ---------------------------------------------------------------------------- downloader
@@ -338,7 +381,6 @@ class Updates:
         sv = self.core.server
         gd, lay = self._game_dir()
         line = self.core.settings["updates"].get("patchline", "release")
-        self._steps(["fetch", "warn", "stop", "backup", "apply", "start"])
         self._step("fetch", "active")
         work = os.path.join(self.core.data_dir, "downloader", "work")
         shutil.rmtree(work, ignore_errors=True)
