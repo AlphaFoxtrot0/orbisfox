@@ -150,7 +150,18 @@ async function boot() {
   dock = mountDock(dockFrame, rail, openMap);
 
   let firstSnap = true;
+  let warnedWindows = 1;
   on("snapshot", () => {
+    if (firstSnap && S.windows > 1) {
+      warnedWindows = S.windows;
+      // This window was opened while another one was already open on the same server.
+      confirmBox("OrbisFox is already open",
+        "Another OrbisFox window is already open for this server. Two windows control the same server, so a "
+        + "click in one can act on something the other still shows the old way (like switching off the wrong mod). "
+        + "Keep just one window open.", "Close this window").then((close) => {
+        if (close) { window.close(); toast("Close this window yourself", "The browser didn't let OrbisFox close it.", "warn", 8000); }
+      });
+    }
     document.title = S.server.name ? `${S.server.name} · OrbisFox` : "OrbisFox";
     if (firstSnap && (!S.settings.server_dir || (S.server.problems || []).length)) setupGate();
     // Deep links: #map, #panel=perf
@@ -159,6 +170,13 @@ async function boot() {
       if (m) setTimeout(() => window.orbis.openPanel(m[2] || "map"), 300);
     }
     firstSnap = false;
+  });
+  on("windows", (n) => {
+    if (n > warnedWindows && n > 1) {
+      toast("OrbisFox opened in another window",
+        `It's now open in ${n} windows. Keep just one open, so you never act on an out-of-date view.`, "warn", 0);
+    }
+    warnedWindows = n;
   });
   on("server", () => { document.title = S.server.name ? `${S.server.name} · OrbisFox` : "OrbisFox"; });
   connect();

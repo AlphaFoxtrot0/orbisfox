@@ -168,6 +168,52 @@ class WatchdogEscalation(unittest.TestCase):
         level, _, _ = wd.evaluate(now)
         self.assertEqual(level, "critical")
 
+    def test_empty_instance_never_counts_as_stuck(self):
+        wd, now = self.make(1500, [10] * 20)
+        worlds = [{"name": "default", "players": 2, "tps": 30, "target_tps": 30, "latency_ms": 0},
+                  {"name": "instance-Portals-Portals_Goblins-6b7d", "players": 0, "tps": 0, "target_tps": 30,
+                   "latency_ms": 400000}]
+        wd.core.bridge = types.SimpleNamespace(connected=True, last={"worlds": worlds})
+        for i in range(10):
+            wd.stalls.append((now - 30 + i, "world_rejecting", None, "instance-Portals-Portals_Goblins-6b7d"))
+        level, reasons, _ = wd.evaluate(now)
+        self.assertEqual(level, "ok", reasons)
+        # The same instance with a player inside that stops answering is a real problem.
+        worlds[1]["players"] = 1
+        level, _, _ = wd.evaluate(now)
+        self.assertEqual(level, "critical")
+
+    def test_main_world_not_answering_is_critical(self):
+        wd, now = self.make(1500, [10] * 20)
+        wd.core.bridge = types.SimpleNamespace(connected=True, last={"worlds": [
+            {"name": "default", "players": 0, "tps": 30, "target_tps": 30, "latency_ms": 400000}]})
+        level, _, _ = wd.evaluate(now)
+        self.assertEqual(level, "critical")
+
+    def test_retry_after_counts_the_vetoed_attempt(self):
+        wd, now = self.make(1500, [10] * 20)
+        wd.core.vetoes = types.SimpleNamespace(blocked=lambda k: 300)
+        wd._restarts = [now - 60]
+        self.assertAlmostEqual(wd.retry_after_s(now), 840, delta=1)
+        wd._restarts = []
+        self.assertEqual(wd.retry_after_s(now), 300)
+
+
+class PanelWindows(unittest.TestCase):
+    def test_a_reconnecting_window_counts_once(self):
+        from orbisfox.events import Hub
+        hub = Hub()
+        a1 = hub.subscribe("win-a")
+        self.assertEqual(hub.windows, 1)
+        a2 = hub.subscribe("win-a")      # same window reconnected before its old stream was noticed gone
+        self.assertEqual(hub.windows, 1)
+        b = hub.subscribe("win-b")
+        self.assertEqual(hub.windows, 2)
+        self.assertIn("windows", [k for k, _ in list(a2.queue)])
+        for q in (a1, a2, b):
+            hub.unsubscribe(q)
+        self.assertEqual(hub.windows, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

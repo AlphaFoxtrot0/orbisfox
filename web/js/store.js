@@ -16,9 +16,19 @@ export function emit(kind, data) { for (const fn of subs[kind] || []) { try { fn
 let es = null;
 let retry = 1000;
 
+// One id per panel window (kept across reloads of that window), so OrbisFox can tell how many
+// windows are open: a window that reconnects is not counted twice.
+const WINDOW_ID = (() => {
+  try {
+    let id = sessionStorage.getItem("orbisfox-window");
+    if (!id) { id = Math.random().toString(36).slice(2, 12); sessionStorage.setItem("orbisfox-window", id); }
+    return id;
+  } catch { return Math.random().toString(36).slice(2, 12); }
+})();
+
 export function connect() {
   if (es) es.close();
-  es = new EventSource(`/api/events?token=${encodeURIComponent(getToken() || "")}`);
+  es = new EventSource(`/api/events?token=${encodeURIComponent(getToken() || "")}&window=${WINDOW_ID}`);
   es.addEventListener("snapshot", (e) => {
     const d = JSON.parse(e.data);
     if (seenVersion && d.app.version !== seenVersion) {
@@ -32,7 +42,7 @@ export function connect() {
     Object.assign(S, {
       app: d.app, settings: d.settings, server: d.server, console: d.console, players: d.players,
       metrics: d.metrics, watchdog: d.watchdog, backups: d.backups, updates: d.updates, access: d.access,
-      catalog: d.catalog, appupdate: d.appupdate || {},
+      catalog: d.catalog, appupdate: d.appupdate || {}, windows: d.windows || 1,
     });
     if (!seenVersion) {
       let updated = null;
@@ -68,6 +78,7 @@ export function connect() {
   es.addEventListener("watchdog", (e) => { S.watchdog = JSON.parse(e.data); emit("watchdog", S.watchdog); });
   es.addEventListener("remote", (e) => emit("remote", JSON.parse(e.data)));
   es.addEventListener("appupdate", (e) => { S.appupdate = JSON.parse(e.data); emit("appupdate", S.appupdate); });
+  es.addEventListener("windows", (e) => { S.windows = JSON.parse(e.data).count; emit("windows", S.windows); });
   es.addEventListener("settings", (e) => { S.settings = JSON.parse(e.data); emit("settings", S.settings); });
   es.addEventListener("toast", (e) => { const t = JSON.parse(e.data); toast(t.title, t.body, t.level, t.ms); });
   es.onerror = () => {

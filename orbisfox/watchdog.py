@@ -22,6 +22,12 @@ from . import hytale
 
 MIN_RADIUS = 6
 STEP = 2
+RETRY_GAP_S = 900   # at least this long between two recovery restart attempts (vetoed ones count)
+
+
+def is_instance(world):
+    """Portal and dungeon instances ("instance-Portals-...") open and close as players use them."""
+    return bool(world) and str(world).lower().startswith("instance-")
 
 
 class Watchdog:
@@ -97,7 +103,11 @@ class Watchdog:
 
         # Only the last minute of warnings can make things critical, so a server that has
         # recovered is not restarted because of what it printed earlier.
-        recent = [s for s in self.stalls if now - s[0] <= 120]
+        # An instance that is closing (or empty) stops taking work and goes quiet. That is how it
+        # shuts down, not a stuck server, so it never counts unless a player is still inside.
+        busy = self._worlds_with_players()
+        recent = [s for s in self.stalls if now - s[0] <= 120
+                  and not (is_instance(s[3]) and s[3] not in busy)]
         last_min = [s for s in recent if now - s[0] <= 60]
         long_min = [s for s in last_min if s[1] == "tick_overrun" and (s[2] or 0) >= 1000]
         long_ticks = [s for s in recent if s[1] == "tick_overrun" and (s[2] or 0) >= 1000]
@@ -114,6 +124,8 @@ class Watchdog:
         br = self.core.bridge
         if br.connected and br.last:
             for w in br.last.get("worlds") or []:
+                if is_instance(w.get("name")) and not w.get("players"):
+                    continue   # an empty instance may never run the plugin's probe: not a stuck world
                 lat = w.get("latency_ms") or 0
                 if lat >= int(wd.get("unresponsive_s", 60)) * 1000:
                     bump("critical", f"World '{w.get('name')}' has not responded for {lat / 1000:.0f} s")
@@ -127,6 +139,19 @@ class Watchdog:
                     elif tps < target * 0.7:
                         bump("strained", f"World '{w.get('name')}' runs at {tps:.0f} of {target} ticks per second")
         return level, reasons, gc
+
+    def _worlds_with_players(self):
+        br = getattr(self.core, "bridge", None)
+        if not (br and br.connected and br.last):
+            return set()
+        return {w.get("name") for w in br.last.get("worlds") or [] if (w.get("players") or 0) > 0}
+
+    def retry_after_s(self, now=None):
+        """Seconds until the next recovery restart attempt may start."""
+        now = now or time.time()
+        last = self._restarts[-1] if self._restarts else None
+        gap = RETRY_GAP_S - (now - last) if last else 0
+        return max(0.0, gap, self.core.vetoes.blocked("watchdog"))
 
     def _loop(self):
         while True:
@@ -227,12 +252,13 @@ class Watchdog:
         if sv.pending:
             return
         self._restarts = [t for t in self._restarts if now - t < 3600]
-        if self._restarts and now - self._restarts[-1] < 900:
+        if self._restarts and now - self._restarts[-1] < RETRY_GAP_S:
             return
         why = "; ".join(reasons)
         if wd.get("action", "restart") != "restart" or len(self._restarts) >= 3:
             if len(self._restarts) >= 3:
                 why += " (3 automatic restarts in the last hour: waiting for you)"
+            self.core.log_app(f"Server is struggling: {why}", level="warn")
             self.core.toast("Server is struggling", why, "bad", 0)
             self._critical_since = now   # remind again after another window
             return
@@ -248,6 +274,7 @@ class Watchdog:
             return
         self._restarts.append(now)
         self._critical_since = None
+        self.core.log_app(f"Recovery restart started because: {why}", level="warn")
         self.note("critical", f"Restarting to recover: {why}")
         self.core.toast("Restarting to recover", why, "warn", 15000)
 

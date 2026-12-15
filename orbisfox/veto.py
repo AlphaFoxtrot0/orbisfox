@@ -95,7 +95,11 @@ class Vetoes:
             act["cancel"]()
         except Exception as e:  # noqa: BLE001
             self.core.log_app(f"Cancelling the {act['label']} failed: {e}", level="error")
-        mins = cd / 60
+        wait = cd
+        wd = getattr(self.core, "watchdog", None)
+        if act["kind"] == "watchdog" and cd and wd is not None and hasattr(wd, "retry_after_s"):
+            wait = max(cd, wd.retry_after_s())
+        mins = round(wait / 60)
         again = {"daily": " The server restarts at its next scheduled time instead.",
                  "update": " It will be installed once nobody is online.",
                  "watchdog": (f" OrbisFox tries again in {mins:g} minute{'s' if mins != 1 else ''} if the server "

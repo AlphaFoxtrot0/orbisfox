@@ -529,6 +529,9 @@ def mods_toggle(core, body, query):
         raise FileNotFoundError(f)
     dst = src[: -len(".disabled")] if f.endswith(".disabled") else src + ".disabled"
     os.replace(src, dst)
+    name = os.path.basename(dst)
+    core.log_app(f"Mod {'switched off' if dst.endswith('.disabled') else 'switched on'} in the panel: "
+                 f"{f} is now {name}.")
     return {"restart_needed": core.server.alive}
 
 
