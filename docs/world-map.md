@@ -21,7 +21,7 @@ to draw them.
 
 - **In OrbisFox:** the map button on the right rail. Tick *Loaded chunks* to see which chunks are in the
   server's memory right now, a quick way to spot players spread out across the world.
-- **In a browser on the server PC:** *Open in browser* in the map window, or `http://127.0.0.1:8765/map/`.
+- **In a browser on the server PC:** *Open in browser* in the map window, which opens a link with a private key in it.
 
 ## Memories
 
@@ -92,8 +92,9 @@ serves the map and Memories and nothing else. The panel and console are never re
 The API token is stored encrypted with Windows' own protection (only your Windows account on that PC
 can read it). *Cloudflare settings → Remove from Cloudflare* deletes everything OrbisFox created.
 
-**OBS:** on the server PC, use `http://127.0.0.1:8765/map/index.html?overlay=1` (no sign-in). On another
-PC, add the friends link as a Browser source, right-click it, choose *Interact* and sign in once. The
+**OBS:** on a computer that has the panel open, press *Settings → World map → Copy OBS link* (no sign-in; the
+link has a private key in it, and *New link* replaces it). Links from before 1.4 without the key no longer
+work. On another PC, add the friends link as a Browser source, right-click it, choose *Interact* and sign in once. The
 sign-in lasts as long as you set (up to 30 days).
 
 ### Other ways

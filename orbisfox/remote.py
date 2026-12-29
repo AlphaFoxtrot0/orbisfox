@@ -442,7 +442,8 @@ class Remote:
                 "log": list(self.lines)[-12:], "permissions": cloudflare.TOKEN_PERMISSIONS,
                 "protocol": c["protocol"], "origin": c["origin"], "origin_fallback": c["origin_fallback"],
                 "reaches": f"{self.origin_host(c)}:{int(c['local_port'])}",
-                "local_map": f"http://127.0.0.1:{self.core.settings['panel'].get('port', 8765)}/map/index.html"}
+                "local_map": f"http://127.0.0.1:{self.core.settings['panel'].get('port', 8765)}/map/"
+                             f"{self.core.settings['panel'].get('map_key')}/index.html"}
 
 
 DENIED_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

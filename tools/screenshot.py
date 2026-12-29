@@ -1,6 +1,6 @@
 """Takes README screenshots of a running OrbisFox (usually the demo) with headless Edge or Chrome.
 
-    python tools/screenshot.py http://localhost:8770/ docs/img/overview.png [--js "window.orbis.openPanel('map')"] [--wait 6]
+    python tools/screenshot.py http://localhost:8770/ docs/img/overview.png --data data-demo [--js "window.orbis.openPanel('map')"] [--wait 6]
 
 Talks to the browser over the DevTools protocol with a minimal WebSocket client (standard library only).
 """
@@ -17,6 +17,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from orbisfox.__main__ import _ask  # noqa: E402
 from orbisfox.desktop import _browser  # noqa: E402
 
 
@@ -89,10 +90,14 @@ def main():
     ap.add_argument("url")
     ap.add_argument("out")
     ap.add_argument("--js", default="")
+    ap.add_argument("--data", help="OrbisFox's data folder, to sign in with (as the user it runs as)")
     ap.add_argument("--wait", type=float, default=6)
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=960)
     a = ap.parse_args()
+    if a.data:
+        port = int(a.url.split("//", 1)[1].split("/")[0].rsplit(":", 1)[1])
+        a.url = a.url.split("#")[0] + "#ticket=" + _ask(port, a.data, {"do": "ticket"})["ticket"]
     exe = _browser()
     if not exe:
         sys.exit("Edge or Chrome not found")

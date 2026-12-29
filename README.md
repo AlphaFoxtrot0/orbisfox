@@ -154,7 +154,9 @@ typing `/veto`.
 ### Linux
 
 ```sh
-python3 -m orbisfox --background      # then open http://127.0.0.1:8765 in a browser
+python3 -m orbisfox --background      # start it
+python3 -m orbisfox --set-password    # once, in another terminal
+python3 -m orbisfox --device-code     # after entering the password at http://127.0.0.1:8765
 ```
 
 Run it under `systemd` or `tmux` to keep it going after you log out.
@@ -174,11 +176,36 @@ latest GitHub release into your server's `mods` folder. To build it yourself, se
 
 ## Using the panel from other devices
 
-Settings → *Panel access*: set a password, turn on *Allow other devices on my network*, and restart
-OrbisFox. Then browse to `http://<server-PC-IP>:8765` from a phone or another PC.
+Set a password first (Settings → *Panel access*, or `python -m orbisfox --set-password` in a terminal).
+Then pick how the other device reaches the server PC:
 
-Do **not** forward the panel's port on your router. For access from outside your home, put it
-behind a VPN or a sign-in proxy such as Cloudflare Tunnel with Cloudflare Access.
+- **SSH tunnel (safest).** Leave *Allow other devices on my network* off. On the other computer run
+  `ssh -N -L 8765:127.0.0.1:8765 user@server-pc` and open `http://127.0.0.1:8765`. Everything is encrypted
+  and the panel itself is never on the network.
+- **Your home network.** Turn on *Allow other devices on my network*, restart OrbisFox and browse to
+  `http://<server-PC-IP>:8765`. This is plain HTTP: use it only on a network you trust.
+
+Do **not** forward the panel's port on your router. For access from outside your home, use a VPN.
+
+**Trusted devices.** A new device needs the password *and* a code that only the server PC shows, in an
+OrbisFox window there or with `python -m orbisfox --device-code`. After that it signs in by itself, also
+when the connection drops or OrbisFox restarts. It asks for the password again every 30 days (you can
+change that), with a *Renew sign-in* button from a week before. A device in use is never interrupted:
+it keeps working until it hasn't been used for a day, for at most a week past the date. *Settings → Panel
+access* lists the devices; removing one signs it out at once.
+
+**Protected settings.** Settings that decide what runs on the server PC (server folder, Java, launch
+arguments, the downloader, backup and map folders, network access) can only be changed in the OrbisFox
+window there, or with a code from `python -m orbisfox --unlock`, which opens them for 15 minutes.
+
+| On the server PC | |
+|---|---|
+| `--set-password` | set the panel password (also when you forgot it) |
+| `--device-code` | the code for a device that is signing in |
+| `--unlock` | a code for changing protected settings from another device |
+| `--devices`, `--revoke ID` | list trusted devices, stop trusting one |
+
+These work over SSH on a server without a screen. Run them as the user OrbisFox runs as.
 
 ## Where things are kept
 
@@ -195,7 +222,8 @@ backup and keeps the damaged file aside; it never quietly starts over with defau
 
 | | |
 |---|---|
-| Panel | `http://127.0.0.1:8765` (this PC only, unless you allow your network) |
+| Panel | `http://127.0.0.1:8765` (this PC only, unless you allow your network). Open it from the shortcut, which signs you in |
+| Trusted devices | `%LOCALAPPDATA%\OrbisFox\devices.json` (hashes only) |
 | Settings | `%LOCALAPPDATA%\OrbisFox\settings.json` |
 | Backups | `%LOCALAPPDATA%\OrbisFox\backups\orbisfox-<date>-<reason>.zip` (or the folder you choose) |
 | Stats | `%LOCALAPPDATA%\OrbisFox\players.json` |
@@ -270,6 +298,7 @@ orbisfox/          Python backend (standard library only)
   remote.py        friends viewing the map from anywhere: tunnel listener, cloudflared, friends list
   cloudflare.py    sets up the Cloudflare tunnel, DNS record and Access login through the API
   accessjwt.py     checks Cloudflare Access login tokens (RS256) on every tunnel request
+  devices.py       trusted devices, sign-in codes and protected settings
   secret.py        keeps the Cloudflare tokens encrypted (Windows DPAPI)
   storage.py       the per-user data folder, power-cut-safe saves, other copies of OrbisFox
   backups.py  updates.py  players.py  bridge.py  routes.py  httpd.py  desktop.py

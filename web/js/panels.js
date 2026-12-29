@@ -8,6 +8,7 @@ import { pickServerFolder } from "./folderpicker.js";
 import { firewallNote } from "./firewall.js";
 import { remoteSection } from "./remote.js";
 import { otherCopies } from "./datarestore.js";
+import { deviceSection } from "./devices.js";
 
 const rule = (label, ...actions) => h("div", { class: "rule" }, h("span", { class: "gem" }), h("span", { class: "label" }, label),
   actions.length ? h("div", { class: "actions" }, actions) : null);
@@ -626,7 +627,8 @@ async function renderSettings(body) {
   const dirInput = txt("server_dir", s.server_dir, { placeholder: "C:\\Hytale\\Server" });
   const restarts = bind("restarts.daily", h("input", { class: "input", value: (s.restarts.daily || []).join(", "), placeholder: "05:00, 17:00" }), "list");
   const lanOn = !!s.panel.lan;
-  const pw = h("input", { class: "input", type: "password", placeholder: s.panel.has_password ? "Password is set (type to change)" : "At least 8 characters", autocomplete: "new-password" });
+  const pw = h("input", { class: "input", type: "password", placeholder: "At least 8 characters", autocomplete: "new-password" });
+  const pwNow = h("input", { class: "input", type: "password", autocomplete: "current-password" });
   const imp = s.imported && s.imported.notes ? s.imported : null;
   clear(body,
     rule("Server", h("button", { class: "btn ghost xs", title: "Read start.bat, jvm.options and config.json again", onclick: async () => {
@@ -713,6 +715,13 @@ async function renderSettings(body) {
     chk("map.backfill", (s.map || {}).backfill, "Fill in areas explored before OrbisFox (slowly, only while nobody is online)",
       "The server loads those chunks to draw them, so this is off by default. Applies at the next start."),
     h("div", { class: "row wrap", style: { marginBottom: "16px" } },
+      h("button", { class: "btn sm", title: "For OBS on this computer. The link shows the map only and needs no sign-in, so don't post it.", onclick: async () => {
+        const m = await act("map/info");
+        if (m) { await navigator.clipboard.writeText(`${location.origin}${m.page}?overlay=1`); toast("OBS link copied", "Add it as a Browser source on this computer."); }
+      } }, icon("copy", "sm"), "Copy OBS link"),
+      h("button", { class: "btn ghost sm", onclick: async () => {
+        if (await confirmBox("Make a new map link?", "Links copied before stop working, so update OBS with the new one. The network share and the friends' link aren't affected.", "New link")) await act("map/new-link", {}, "New link made");
+      } }, "New link"),
       window.orbis.local ? h("button", { class: "btn sm", onclick: () => act("open", { which: "map" }) }, icon("folder", "sm"), "Open map folder") : null,
       h("span", { class: "muted", style: { fontSize: "15px" } }, "The map folder is a complete website: you can also upload it to any static web host.")),
     rule("Friends and remote viewing"),
@@ -726,7 +735,13 @@ async function renderSettings(body) {
     rule("Panel access"),
     chk("panel.lan", lanOn, "Allow other devices on my network", "Open OrbisFox from a phone or another PC. Needs a password. Takes effect after OrbisFox restarts."),
     lanOn && !(s.map || {}).public && window.orbis.local ? firewallNote() : null,
-    field("Panel password", h("div", { class: "row" }, pw, h("button", { class: "btn", onclick: async () => { if (await act("settings/password", { password: pw.value }, "Password saved")) { pw.value = ""; } } }, "Set"))),
+    s.panel.has_password ? field("Current password", pwNow, "Needed to change it. Forgot it? Run OrbisFox with --set-password on the server PC.") : null,
+    field(s.panel.has_password ? "New password" : "Panel password", h("div", { class: "row" }, pw, h("button", { class: "btn", onclick: async () => {
+      if (await act("settings/password", { password: pw.value, current: pwNow.value }, "Password saved")) renderSettings(body);
+    } }, "Set")), "Trusted devices stay signed in when it changes. Remove the ones you don't want below."),
+    deviceSection(),
+    field("Ask trusted devices for the password every (days)", numIn("panel.trust_days", s.panel.trust_days ?? 30, { min: 1, max: 365 }),
+      "Counts from the last time it was entered. A device in use is never interrupted: it has until a day after you last used it, and at most a week."),
     field("Panel port", numIn("panel.port", s.panel.port, { min: 1024, max: 65535 })),
     h("div", { class: "row", style: { position: "sticky", bottom: "-24px", background: "rgba(16,26,28,0.98)", padding: "12px 0", borderTop: "1px solid var(--line)", marginTop: "16px" } },
       h("button", { class: "btn ghost sm", onclick: () => act("open", { which: "data" }) }, icon("folder", "sm"), "Data folder"),
