@@ -121,7 +121,10 @@ export function setToken(t) {
 }
 export const getToken = () => TOKEN;
 
-export async function api(path, body, { method } = {}) {
+// devices.js fills these in: signing this device in again, and asking for the server PC's code.
+export const auth = { resume: null, unlock: null };
+
+export async function api(path, body, { method, retried } = {}) {
   const opts = { method: method || (body !== undefined ? "POST" : "GET"), headers: {} };
   if (TOKEN) opts.headers["X-OrbisFox-Token"] = TOKEN;
   if (body !== undefined) {
@@ -134,6 +137,12 @@ export async function api(path, body, { method } = {}) {
   if (!res.ok) {
     const err = new Error((data && data.error) || `Request failed (${res.status})`);
     err.status = res.status;
+    if (!retried && res.status === 401 && auth.resume && await auth.resume().catch(() => false)) {
+      return api(path, body, { method, retried: true });   // OrbisFox restarted: same device, new session
+    }
+    if (!retried && data && data.needs === "unlock" && auth.unlock && await auth.unlock(data.error)) {
+      return api(path, body, { method, retried: true });
+    }
     throw err;
   }
   return data;

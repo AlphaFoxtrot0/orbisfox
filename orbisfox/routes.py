@@ -4,7 +4,7 @@ import threading
 import time
 
 from . import __version__, hytale, watchdog as wdmod
-from .httpd import ApiError, Router, hash_password
+from .httpd import ApiError, Router
 
 r = Router()
 
@@ -12,6 +12,12 @@ r = Router()
 def _q(query, key, default=None):
     v = query.get(key)
     return v[0] if v else default
+
+
+def _server_pc(query, what):
+    """For anything that decides what runs on the server PC, or shows its files."""
+    if not _q(query, "_local"):
+        raise ApiError(403, f"{what} needs a code from the server PC.", needs="unlock")
 
 
 def _need_running(core):
@@ -478,7 +484,13 @@ def map_chunks(core, body, query):
 
 @r.get("/api/map/info")
 def map_info(core, body, query):
-    return core.worldmap.info()
+    return dict(core.worldmap.info(), page=f"/map/{core.panel.map_key()}/index.html")
+
+
+@r.post("/api/map/new-link")
+def map_new_link(core, body, query):
+    """Makes links to the map on the panel's port stop working, such as one a removed device kept."""
+    core.panel.map_key(new=True)
 
 
 @r.get("/api/memories")
@@ -558,22 +570,16 @@ def open_folder(core, body, query):
     core.open_path(paths[which])
 
 
-def _local_only(query):
-    # The folder browser shows the PC's folder layout, so only the server PC itself may use it.
-    if not _q(query, "_local"):
-        raise ApiError(403, "Folders can only be browsed on the server PC.")
-
-
 @r.get("/api/fs/list")
 def fs_list(core, body, query):
-    _local_only(query)
+    _server_pc(query, "Browsing the server PC's folders")
     from . import fsbrowse
     return fsbrowse.listdir(_q(query, "path", ""))
 
 
 @r.get("/api/fs/find")
 def fs_find(core, body, query):
-    _local_only(query)
+    _server_pc(query, "Browsing the server PC's folders")
     from . import fsbrowse
     return fsbrowse.find_servers()
 
@@ -583,6 +589,35 @@ SETTINGS_KEYS = {"server_dir", "java", "bind", "ram_min_gb", "ram_max_gb", "aot_
                  "jvm_args", "server_args", "auto_start", "auto_restart", "stop_timeout_s", "backups", "restarts",
                  "watchdog", "updates", "panel", "plugin_port", "start_with_windows", "track_gpu", "veto", "map", "window", "app_updates",
                  "assets", "warn_sound"}
+
+
+# What decides which programs run on the server PC, which files are served, or who gets in. Someone who
+# only got hold of a signed-in device can't change these.
+PROTECTED = {
+    "server_dir": "the server folder", "java": "the Java path", "jvm_args": "the Java arguments",
+    "server_args": "the server arguments", "assets": "the assets file", "panel.port": "the panel port",
+    "panel.lan": "network access", "panel.trust_days": "how long devices stay trusted",
+    "updates.downloader": "the downloader path", "app_updates.repo": "where OrbisFox updates come from",
+    "backups.dir": "the backup folder", "backups.hytale_dir": "the server's backup folder", "map.dir": "the map folder",
+}
+
+
+def _protected_changes(settings, changes):
+    out = []
+    for path, label in PROTECTED.items():
+        top, _, key = path.partition(".")
+        if top not in changes:
+            continue
+        new, old = changes[top], settings.get(top)
+        if key:
+            if not isinstance(new, dict):
+                raise ValueError(f"Bad value for {top}.")
+            if key not in new:
+                continue
+            new, old = new[key], (old or {}).get(key)
+        if new != old and (new or old):
+            out.append(label)
+    return out
 
 
 @r.get("/api/settings")
@@ -597,7 +632,9 @@ def settings_get(core, body, query):
 def settings_save(core, body, query):
     changes = {k: v for k, v in (body.get("changes") or {}).items() if k in SETTINGS_KEYS}
     if "panel" in changes:
-        changes["panel"] = {k: v for k, v in changes["panel"].items() if k in ("port", "lan")}
+        changes["panel"] = {k: v for k, v in changes["panel"].items() if k in ("port", "lan", "trust_days")}
+        if "trust_days" in changes["panel"]:
+            changes["panel"]["trust_days"] = max(1, min(365, int(changes["panel"]["trust_days"])))
         if changes["panel"].get("lan") and not core.settings["panel"].get("password_hash"):
             raise ApiError(400, "Set a panel password before allowing other devices.")
     for k in ("ram_min_gb", "ram_max_gb"):
@@ -607,6 +644,9 @@ def settings_save(core, body, query):
         lay = hytale.locate(changes["server_dir"])
         if lay["jar"]:
             changes["server_dir"] = lay["server_dir"]
+    blocked = _protected_changes(core.settings, changes)
+    if blocked:
+        _server_pc(query, "Changing " + ", ".join(blocked))
     old_sw = core.settings["start_with_windows"]
     old_panel = {k: core.settings["panel"].get(k) for k in ("port", "lan")}
     old_dir = hytale.locate(core.settings["server_dir"])["server_dir"]
@@ -628,6 +668,7 @@ def settings_save(core, body, query):
 
 @r.post("/api/settings/import")
 def settings_import(core, body, query):
+    _server_pc(query, "Importing the server's start script")
     sd = core.server_dir()
     if not sd:
         raise ApiError(409, "Set the server folder first.")
@@ -636,12 +677,35 @@ def settings_import(core, body, query):
 
 @r.post("/api/settings/password")
 def settings_password(core, body, query):
-    pw = str(body.get("password") or "")
-    if len(pw) < 8:
-        raise ValueError("Use at least 8 characters.")
-    h, salt = hash_password(pw)
-    core.settings.update({"panel": {"password_hash": h, "salt": salt}})
+    """Changing the password takes the current one. Forgot it? `--set-password` on the server PC."""
+    if core.settings["panel"].get("password_hash"):
+        core.panel.check_password("the trusted device " + _q(query, "_session")["name"], body.get("current"))
+    else:
+        _server_pc(query, "Setting the first panel password")
+    core.panel.set_password(str(body.get("password") or ""))
     return {"ok": True}
+
+
+# ------------------------------------------------------------------------------- trusted devices
+@r.get("/api/session")
+def session_get(core, body, query):
+    s = _q(query, "_session")
+    return {k: v for k, v in s.items() if k != "token"}
+
+
+@r.post("/api/unlock")
+def session_unlock(core, body, query):
+    core.devices.unlock(_q(query, "_session")["token"], body.get("code"))
+
+
+@r.get("/api/devices")
+def devices_list(core, body, query):
+    return core.devices.list(codes=bool(_q(query, "_local")), current=_q(query, "_session")["id"])
+
+
+@r.post("/api/devices/revoke")
+def devices_revoke(core, body, query):
+    return {"name": core.devices.revoke(body.get("id"))}
 
 
 @r.post("/api/app/check-update")
@@ -668,6 +732,7 @@ def app_other_data(core, body, query):
 
 @r.post("/api/app/adopt-data")
 def app_adopt_data(core, body, query):
+    _server_pc(query, "Restoring another copy's settings")
     from . import storage
     from .selfupdate import relaunch
     path = str(body.get("path") or "")

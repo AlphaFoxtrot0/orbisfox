@@ -28,7 +28,7 @@ const WINDOW_ID = (() => {
 
 export function connect() {
   if (es) es.close();
-  es = new EventSource(`/api/events?token=${encodeURIComponent(getToken() || "")}&window=${WINDOW_ID}`);
+  es = new EventSource(`/api/events?token=${encodeURIComponent(getToken() || "")}&window=${WINDOW_ID}&v=2`);
   es.addEventListener("snapshot", (e) => {
     const d = JSON.parse(e.data);
     if (seenVersion && d.app.version !== seenVersion) {
@@ -78,6 +78,7 @@ export function connect() {
   es.addEventListener("watchdog", (e) => { S.watchdog = JSON.parse(e.data); emit("watchdog", S.watchdog); });
   es.addEventListener("remote", (e) => emit("remote", JSON.parse(e.data)));
   es.addEventListener("appupdate", (e) => { S.appupdate = JSON.parse(e.data); emit("appupdate", S.appupdate); });
+  es.addEventListener("devices", () => emit("devices", null));
   es.addEventListener("windows", (e) => { S.windows = JSON.parse(e.data).count; emit("windows", S.windows); });
   es.addEventListener("settings", (e) => { S.settings = JSON.parse(e.data); emit("settings", S.settings); });
   es.addEventListener("toast", (e) => { const t = JSON.parse(e.data); toast(t.title, t.body, t.level, t.ms); });

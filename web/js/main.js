@@ -1,58 +1,21 @@
 // OrbisFox panel: boot, sign-in, first-run setup and layout.
 import { S, on, connect, setReauth } from "./store.js";
-import { h, icon, api, act, setToken, getToken, frame, menu, toast, confirmBox } from "./util.js";
+import { h, icon, api, act, getToken, frame, menu, toast, confirmBox } from "./util.js";
 import { mountConsole } from "./console.js";
 import { mountTop } from "./top.js";
 import { mountDock } from "./panels.js";
 import { openMap } from "./map.js";
 import { pickServerFolder } from "./folderpicker.js";
 import { otherCopies } from "./datarestore.js";
+import { me, signIn, resumeOrAsk, watchDevices, renewChip } from "./devices.js";
 
-let LOCAL = false;
 let dock = null;
 
 window.orbis = {
   openPanel: (id) => (id === "map" ? openMap() : dock && dock.open(id)),
   token: () => getToken(),
-  get local() { return LOCAL; },
+  get local() { return me.local; },
 };
-
-async function getLocalToken() {
-  const r = await fetch("/api/token");
-  if (!r.ok) throw new Error("no token");
-  setToken((await r.json()).token);
-}
-
-async function tokenWorks() {
-  if (!getToken()) return false;
-  try { await api("settings"); return true; } catch { return false; }
-}
-
-function loginGate() {
-  return new Promise((resolve) => {
-    const pw = h("input", { class: "input", type: "password", placeholder: "Panel password", autocomplete: "current-password" });
-    const err = h("div", { style: { color: "var(--ember)", minHeight: "22px", textAlign: "center" } });
-    const go = async () => {
-      try {
-        const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw.value }) });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error || "Sign-in failed");
-        setToken(d.token);
-        gate.remove();
-        resolve();
-      } catch (e) { err.textContent = e.message; pw.select(); }
-    };
-    pw.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-    const gate = h("div", { class: "gate" }, frame("box",
-      h("img", { src: "img/mark-256.png", alt: "" }),
-      h("h1", null, "Orbis", h("span", { style: { color: "var(--fox)" } }, "Fox")),
-      h("p", null, "Sign in to manage this Hytale server."),
-      pw, err,
-      h("button", { class: "btn primary", onclick: go }, "Sign in")));
-    document.body.append(gate);
-    setTimeout(() => pw.focus(), 50);
-  });
-}
 
 function setupGate() {
   if (document.querySelector(".gate")) return;
@@ -107,11 +70,14 @@ function setupGate() {
 }
 
 function appMenu(anchor) {
-  menu(anchor, [
+  const folders = !me.local ? [] : [
     { label: "Open server folder", icon: "folder", onclick: () => act("open", { which: "server" }) },
     { label: "Open logs folder", icon: "terminal", onclick: () => act("open", { which: "logs" }) },
     { label: "Open backups folder", icon: "archive", onclick: () => act("open", { which: "backups" }) },
     "-",
+  ];
+  menu(anchor, [
+    ...folders,
     { label: "Settings", icon: "gear", onclick: () => window.orbis.openPanel("settings") },
     { label: "Help and source code", icon: "external", onclick: () => window.open("https://github.com/AlphaFoxtrot0/orbisfox", "_blank", "noopener") },
     "-",
@@ -126,14 +92,8 @@ function appMenu(anchor) {
 }
 
 async function boot() {
-  let hello = { local: false };
-  try { hello = await (await fetch("/api/hello")).json(); } catch { /* offline */ }
-  LOCAL = !!hello.local;
-  if (LOCAL) {
-    try { await getLocalToken(); } catch { /* fall back to password */ }
-    setReauth(getLocalToken);
-  }
-  if (!(await tokenWorks())) await loginGate();
+  await signIn();
+  setReauth(resumeOrAsk);
 
   const top = h("header", { class: "top" });
   const consoleFrame = frame("console");
@@ -146,6 +106,7 @@ async function boot() {
 
   mountConsole(consoleFrame.querySelector(".frame-in"));
   mountTop(top, (id) => window.orbis.openPanel(id));
+  top.append(renewChip());
   top.append(h("button", { class: "btn ghost icon", "aria-label": "Menu", onclick: (e) => appMenu(e.currentTarget) }, icon("more")));
   dock = mountDock(dockFrame, rail, openMap);
 
@@ -179,6 +140,7 @@ async function boot() {
     warnedWindows = n;
   });
   on("server", () => { document.title = S.server.name ? `${S.server.name} · OrbisFox` : "OrbisFox"; });
+  watchDevices();
   connect();
 }
 

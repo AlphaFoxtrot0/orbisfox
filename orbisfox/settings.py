@@ -81,6 +81,8 @@ DEFAULTS = {
     "panel": {
         "port": 8765,
         "lan": False,          # allow other devices to open the panel (needs a password)
+        "trust_days": 30,      # how long a trusted device goes without entering the password again
+        "map_key": "",         # part of the map link on the panel's port (made on first start)
         "password_hash": "",
         "salt": "",
     },
