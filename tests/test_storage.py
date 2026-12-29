@@ -70,22 +70,22 @@ class SafeFiles(unittest.TestCase):
     def test_settings_keep_the_damaged_file_and_say_so(self):
         d = tmpdir(self)
         p = os.path.join(d, "settings.json")
-        write(p, '{"server_dir": "D:/Hytale/Server", ')
+        write(p, '{"server_dir": "/srv/hytale/Server", ')
         s = Settings(p)
         self.assertIsNotNone(s.load_problem)
         s.update({"track_gpu": True})                 # a later save can't destroy the original
         aside = [n for n in os.listdir(d) if n.startswith("settings.json.damaged-")]
         with open(os.path.join(d, aside[0])) as f:
-            self.assertIn("D:/Hytale/Server", f.read())
+            self.assertIn("/srv/hytale/Server", f.read())
 
     def test_settings_survive_a_damaged_save(self):
         d = tmpdir(self)
         p = os.path.join(d, "settings.json")
-        Settings(p).update({"server_dir": "D:/Hytale/Server"})
+        Settings(p).update({"server_dir": "/srv/hytale/Server"})
         Settings(p).update({"track_gpu": True})
         write(p, "")                                   # zero-length file after a power cut
         s = Settings(p)
-        self.assertEqual(s["server_dir"], "D:/Hytale/Server")
+        self.assertEqual(s["server_dir"], "/srv/hytale/Server")
         self.assertIsNone(s.load_problem)
         self.assertTrue(s.recovered)
 
@@ -171,6 +171,28 @@ class MovingAndCopies(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(mine, "map", "worlds.json")))
         self.assertFalse(os.path.exists(os.path.join(mine, "app.json")))
         self.assertTrue(os.path.isfile(os.path.join(keep, "settings.json")))   # what was there is kept
+
+    @unittest.skipIf(os.name == "nt", "Linux")
+    def test_settings_from_a_windows_pc(self):
+        f = os.path.join(tmpdir(self), "settings.json")
+        write(f, json.dumps({"server_dir": "C:\\HytaleServer\\server\\Server", "ram_max_gb": 8, "java": "",
+                             "backups": {"dir": "D:/Backups", "keep": 7}, "map": {"dir": "/srv/map"}}))
+        s = Settings(f)
+        self.assertEqual((s["server_dir"], s["backups"]["dir"], s["map"]["dir"]), ("", "", "/srv/map"))
+        self.assertEqual((s["ram_max_gb"], s["backups"]["keep"]), (8, 7))
+        self.assertIn("D:/Backups", s.recovered[-1])
+
+    @unittest.skipIf(os.name == "nt", "file modes")
+    def test_saved_files_are_private(self):
+        d = os.path.join(tmpdir(self), "data")
+        write(os.path.join(d, "settings.json"), "{}")
+        os.chmod(os.path.join(d, "settings.json"), 0o644)
+        storage.make_private(d)
+        for _ in range(2):
+            self.assertEqual(os.stat(os.path.join(d, "settings.json")).st_mode & 0o777, 0o600)
+            write(os.path.join(d, "settings.json.tmp"), "left over")
+            storage.write_json(os.path.join(d, "settings.json"), {"a": 1})
+        self.assertEqual(os.stat(os.path.join(d, "settings.json.bak")).st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

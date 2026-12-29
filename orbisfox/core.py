@@ -526,7 +526,7 @@ class Core:
     def snapshot(self):
         return {
             "app": {"version": __version__, "data_dir": self.data_dir, "app_dir": APP_DIR,
-                    "os": platform.system(), "python": sys.version.split()[0], "started": self._started,
+                    "os": platform.system(), "service": bool(os.environ.get("ORBISFOX_SERVICE")), "python": sys.version.split()[0], "started": self._started,
                     "temporary": storage.is_temporary(), "settings_problem": self.settings.load_problem,
                     "install_dir": storage.standard_install_dir()},
             "settings": self.settings.public(),

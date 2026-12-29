@@ -183,7 +183,7 @@ def main(argv=None):
                              [a for a in (argv if argv is not None else sys.argv[1:]) if a != "--after-update"],
                              cwd=newer, creationflags=flags, close_fds=True)
             return 0
-    os.makedirs(data_dir, exist_ok=True)
+    storage.make_private(data_dir)
     if sys.stderr is None or sys.executable.lower().endswith("pythonw.exe"):
         log = open(os.path.join(data_dir, "orbisfox-errors.log"), "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log

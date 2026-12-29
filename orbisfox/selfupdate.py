@@ -18,6 +18,7 @@ from . import __version__, hytale, net
 from .settings import APP_DIR
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+RESTART_EXIT = 75   # asks systemd to start OrbisFox again (RestartForceExitStatus in packaging/orbisfox.service)
 KEEP = {"data", "data-demo", ".git", ".github", "__pycache__"}
 
 
@@ -192,6 +193,17 @@ class AppUpdates:
 
 def relaunch(core, app_dir=APP_DIR, message="OrbisFox is restarting on the new version."):
     """Starts a fresh OrbisFox (it waits for this one to let go of the port) and exits this one."""
+    if os.environ.get("ORBISFOX_SERVICE"):
+        # systemd ends everything a service started once its main process exits, so a fresh copy
+        # started from here would go down with this one. systemd does the restart instead.
+        core.players.save(force=True)
+        try:
+            core.remote.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        core.log_app(message)
+        time.sleep(0.5)
+        os._exit(RESTART_EXIT)
     from .desktop import _pythonw
     args = [a for a in getattr(core, "argv", []) if a not in ("--after-update", "--background", "--no-window")]
     cmd = [_pythonw(), os.path.join(app_dir, "orbisfox.pyw")] + args + ["--background", "--after-update"]
