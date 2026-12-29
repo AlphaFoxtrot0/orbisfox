@@ -26,6 +26,8 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .devices import Devices, Refused
 
+# What to type on the server PC, in a sentence.
+COMMAND = "sudo orbisfox" if os.environ.get("ORBISFOX_SERVICE") else "python -m orbisfox"
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 
@@ -100,7 +102,7 @@ class PanelServer:
         p = self.core.settings["panel"]
         if not p.get("password_hash"):
             raise ApiError(403, "No panel password is set yet. On the server PC, open OrbisFox from its shortcut and "
-                                "set one in Settings, or run: python -m orbisfox --set-password")
+                                f"set one in Settings, or run: {COMMAND} --set-password")
         h, _ = hash_password(str(password or ""), p["salt"])
         if not hmac.compare_digest(h, p["password_hash"]):
             self.core.log_app(f"Wrong panel password from {who}.", level="warn")
@@ -238,7 +240,7 @@ class _Handler(BaseHTTPRequestHandler):
             ip = self._client_ip()
             dv = self.panel.devices
             if path == "/api/hello":   # unauthenticated: is OrbisFox here, and has it a password?
-                return self._json(200, {"app": "OrbisFox",
+                return self._json(200, {"app": "OrbisFox", "command": COMMAND,
                                         "password": bool(self.panel.core.settings["panel"].get("password_hash"))})
             if path == "/api/local" and method == "POST":
                 if not (self.panel.is_loopback(ip) and dv.is_key(self.headers.get("X-OrbisFox-Key"))):

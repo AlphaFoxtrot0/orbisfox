@@ -46,13 +46,35 @@ class Unreadable(Exception):
     """The file exists but neither it nor its backup could be read."""
 
 
+def _private(path, flags):
+    fd = os.open(path, flags, 0o600)
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o600)    # also when a leftover file was already there
+    return fd
+
+
+def make_private(data_dir):
+    """Creates the data folder, and closes off files that OrbisFox before 1.4 left readable to every
+    user of a Linux PC."""
+    os.makedirs(data_dir, mode=0o700, exist_ok=True)
+    if os.name == "nt":
+        return
+    for name in ("settings.json", "settings.json.bak", "players.json", "players.json.bak", "orbisfox.log"):
+        try:
+            os.chmod(os.path.join(data_dir, name), 0o600)
+        except OSError:
+            pass
+
+
 def write_json(path, data, backup=True, indent=None):
     """Writes atomically and durably; keeps the previous version as path.bak."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp"
     raw = json.dumps(data, indent=indent, separators=None if indent else (",", ":"))
     with _io_lock:
-        with open(tmp, "w", encoding="utf-8") as f:
+        # Only this user may read it: settings hold the Cloudflare tokens and the password's hash.
+        # (On Windows the profile folder already sees to that.)
+        with open(tmp, "w", encoding="utf-8", opener=_private) as f:
             f.write(raw)
             f.flush()
             os.fsync(f.fileno())

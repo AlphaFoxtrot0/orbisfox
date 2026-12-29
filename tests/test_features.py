@@ -11,6 +11,7 @@ import time
 import types
 import unittest
 import zipfile
+from unittest import mock
 
 from orbisfox import __version__, demo, fsbrowse, importer, selfupdate
 from orbisfox.memories import Memories, build_catalog
@@ -420,6 +421,19 @@ class SelfUpdate(unittest.TestCase):
         selfupdate.net.fetch = lambda url, timeout=15: fetched(url)
         self.addCleanup(setattr, selfupdate.net, "fetch", real)
         return selfupdate.AppUpdates(core), core, tmp, events
+
+    def test_a_service_leaves_the_restart_to_systemd(self):
+        did = []
+        core = types.SimpleNamespace(players=types.SimpleNamespace(save=lambda force: did.append("saved")),
+                                     remote=types.SimpleNamespace(stop=lambda: did.append("tunnel")), log_app=lambda m: None)
+        with mock.patch.dict(os.environ, ORBISFOX_SERVICE="1"), mock.patch("os._exit", side_effect=SystemExit) as left, \
+                mock.patch.object(selfupdate.subprocess, "Popen") as started, self.assertRaises(SystemExit):
+            selfupdate.relaunch(core)
+        left.assert_called_once_with(selfupdate.RESTART_EXIT)
+        started.assert_not_called()
+        self.assertEqual(did, ["saved", "tunnel"])
+        with open(os.path.join(selfupdate.APP_DIR, "packaging", "orbisfox.service")) as f:
+            self.assertIn(f"RestartForceExitStatus={selfupdate.RESTART_EXIT}\n", f.read())
 
     def test_newer_version_on_main_is_offered_once(self):
         up, _, _, events = self.make(lambda url: b"99.0.0\r\n")

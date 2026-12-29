@@ -1,0 +1,57 @@
+# OrbisFox as a systemd service. tools/install-linux.sh installs this; see docs/linux.md.
+[Unit]
+Description=OrbisFox (Hytale server manager)
+Documentation=https://github.com/AlphaFoxtrot0/orbisfox
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=orbisfox
+Group=orbisfox
+WorkingDirectory=/opt/orbisfox
+Environment=HOME=/var/lib/orbisfox
+Environment=ORBISFOX_DATA=/var/lib/orbisfox/data
+Environment=ORBISFOX_SERVICE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m orbisfox --background
+# Stop OrbisFox first and wait: it shuts the Hytale server down properly. Only then does systemd signal
+# what is left (KillMode=control-group). After an OrbisFox crash that is the Hytale server itself, which
+# gets a normal stop signal and time to save. The wait can be as long as "Stop timeout" in Settings (at
+# most 600 seconds).
+ExecStop=/bin/sh -c '[ -z "$$MAINPID" ] || { kill -TERM "$$MAINPID"; while kill -0 "$$MAINPID" 2>/dev/null; do sleep 0.5; done; }'
+KillMode=control-group
+TimeoutStopSec=660
+
+# 75 is OrbisFox asking to be restarted (after updating itself). Quit in the panel exits with 0 and stays off.
+Restart=on-failure
+RestartForceExitStatus=75
+SuccessExitStatus=75
+RestartSec=3
+
+# Lockdown: no extra privileges, and it can only write to its own folders. /opt/orbisfox is one of them
+# because OrbisFox updates itself.
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/opt/orbisfox /var/lib/orbisfox
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

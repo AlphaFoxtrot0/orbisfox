@@ -2,6 +2,7 @@
 The data folder is per user (see storage.py), so every copy of OrbisFox shares it."""
 import copy
 import os
+import re
 import threading
 
 from . import storage
@@ -134,6 +135,24 @@ class Settings:
             saved, self.load_problem = None, str(e)
         if isinstance(saved, dict):
             _merge(self.data, saved)
+        if os.name != "nt":
+            self._drop_windows_paths()
+
+    def _drop_windows_paths(self):
+        """Settings brought over from a Windows PC: C:\\ paths mean nothing here, and a backup folder
+        named "D:\\Backups" would even be created. Back to the defaults, and say so."""
+        gone = []
+        for path in ("server_dir", "java", "assets", "backups.dir", "map.dir", "updates.downloader", "remote.cloudflared"):
+            *parts, key = path.split(".")
+            d = self.data
+            for p in parts:
+                d = d.get(p) if isinstance(d, dict) else None
+            if isinstance(d, dict) and re.match(r"[A-Za-z]:[\\/]|\\\\", str(d.get(key) or "")):
+                gone.append(d[key])
+                d[key] = ""
+        if gone:
+            self.recovered.append("These settings came from a Windows PC, so these paths were cleared; set the ones you need "
+                                  "again in Settings: " + ", ".join(gone))
 
     def __getitem__(self, key):
         with self._lock:

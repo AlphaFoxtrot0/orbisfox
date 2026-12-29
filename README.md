@@ -153,13 +153,15 @@ typing `/veto`.
 
 ### Linux
 
+As a service that starts with the PC, under its own locked-down user (see [docs/linux.md](docs/linux.md)):
+
 ```sh
-python3 -m orbisfox --background      # start it
-python3 -m orbisfox --set-password    # once, in another terminal
-python3 -m orbisfox --device-code     # after entering the password at http://127.0.0.1:8765
+sudo sh tools/install-linux.sh
+sudo orbisfox --set-password
 ```
 
-Run it under `systemd` or `tmux` to keep it going after you log out.
+Or just to try it: `python3 -m orbisfox --background`, then `--set-password`, and after entering that
+password at `http://127.0.0.1:8765`, `--device-code`.
 
 ## The OrbisFox Bridge plugin
 

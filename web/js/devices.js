@@ -7,6 +7,8 @@ import { h, icon, api, act, auth, setToken, frame, modal, confirmBox, toast, cle
 
 const KEY = "orbisfox-device";
 export let me = { local: false };
+let CMD = "python -m orbisfox";      // how commands are run on this server PC
+const hello = async () => { const d = await (await fetch("/api/hello")).json(); CMD = d.command || CMD; return d; };
 
 const saved = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 function keep(r) {
@@ -44,6 +46,7 @@ async function refreshMe() {
 }
 
 export async function signIn() {
+  hello().catch(() => {});
   // OrbisFox's own window on the server PC arrives with a one-use ticket.
   const t = /[#&]ticket=([\w-]+)/.exec(location.hash);
   if (t) {
@@ -97,13 +100,12 @@ function gate(cancel) {
         code(r.pair);
       });
       try {
-        const hello = await (await fetch("/api/hello")).json();
-        if (!hello.password) err.textContent = "No panel password is set yet. On the server PC, open OrbisFox from its shortcut, or run: python -m orbisfox --set-password";
+        if (!(await hello()).password) err.textContent = `No panel password is set yet. On the server PC, open OrbisFox from its shortcut, or run: ${CMD} --set-password`;
       } catch { /* the sign-in itself will say */ }
     };
     const code = (pair) => {
       const c = h("input", { class: "input mono", placeholder: "0000-0000", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 12, "aria-label": "Code", style: { textAlign: "center" } });
-      step("Now enter the code from the server PC. An OrbisFox window there shows it, or run: python -m orbisfox --device-code",
+      step(`Now enter the code from the server PC. An OrbisFox window there shows it, or run: ${CMD} --device-code`,
         [c], "Trust this device", async () => done(await post("pair", { pair, code: c.value })));
     };
     password();
@@ -131,7 +133,7 @@ auth.unlock = (why) => new Promise((resolve) => {
   const m = modal({
     title: "Code from the server PC",
     body: h("div", { class: "field" }, h("p", { style: { marginTop: 0 } }, why), c, err,
-      h("span", { class: "help" }, "On the server PC, run: python -m orbisfox --unlock. This device may then change protected settings for 15 minutes.")),
+      h("span", { class: "help" }, `On the server PC, run: ${CMD} --unlock. This device may then change protected settings for 15 minutes.`)),
     actions: [{ label: "Cancel" }, { label: "Unlock", cls: "primary", onclick: async () => {
       try { await api("unlock", { code: c.value }); ok = true; await refreshMe(); return true; }
       catch (e) { err.textContent = e.message; c.select(); return false; }
